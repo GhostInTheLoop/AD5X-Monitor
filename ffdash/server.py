@@ -1,0 +1,324 @@
+"""FastAPI app: read-only status plus guarded printer management."""
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import hmac
+import logging
+import time
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Any
+
+import aiohttp
+from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from .backend import IDLE_STATES, Backend, CommandError, make_backend, sniff_image_type
+from .config import Settings, is_loopback
+
+log = logging.getLogger("ffdash")
+audit = logging.getLogger("ffdash.audit")
+STATIC = Path(__file__).parent / "static"
+COOKIE = "ffdash_session"
+CSP = (
+    "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
+    "connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+)
+
+
+# ------------------------------------------------------------------ session cookies
+
+
+def _sign(secret: str, payload: str) -> str:
+    return hmac.new(secret.encode(), payload.encode(), hashlib.sha256).hexdigest()
+
+
+def make_token(settings: Settings, now: float | None = None) -> str:
+    exp = str(int((now or time.time()) + settings.session_ttl))
+    return f"{exp}.{_sign(settings.session_secret, exp)}"
+
+
+def valid_token(settings: Settings, token: str | None, now: float | None = None) -> bool:
+    if not token or "." not in token:
+        return False
+    exp, sig = token.split(".", 1)
+    if not exp.isdigit() or not hmac.compare_digest(sig, _sign(settings.session_secret, exp)):
+        return False
+    return int(exp) > (now or time.time())
+
+
+class LoginLimiter:
+    """5 failed attempts per minute per client address."""
+
+    def __init__(self, limit: int = 5, window: float = 60.0) -> None:
+        self.limit, self.window = limit, window
+        self.fails: dict[str, list[float]] = {}
+
+    def blocked(self, key: str) -> bool:
+        now = time.time()
+        recent = [t for t in self.fails.get(key, []) if now - t < self.window]
+        self.fails[key] = recent
+        return len(recent) >= self.limit
+
+    def record_failure(self, key: str) -> None:
+        self.fails.setdefault(key, []).append(time.time())
+
+
+# ------------------------------------------------------------------ request models
+
+
+class LoginBody(BaseModel):
+    password: str = Field(max_length=256)
+
+
+class CancelBody(BaseModel):
+    confirm: bool = False
+
+
+class LedBody(BaseModel):
+    on: bool
+
+
+class SpeedBody(BaseModel):
+    percent: int
+
+
+class TempBody(BaseModel):
+    target: str = Field(pattern="^(nozzle|bed)$")
+    value: int
+
+
+class PrintBody(BaseModel):
+    file: str = Field(min_length=1, max_length=255)
+    leveling: bool = True
+    confirm: bool = False
+    # tool index -> material station slot (1-4)
+    mapping: dict[int, int] = Field(default_factory=dict)
+
+
+# ------------------------------------------------------------------ app factory
+
+
+def create_app(settings: Settings, backend: Backend | None = None) -> FastAPI:
+    backend = backend or make_backend(settings)
+    limiter = LoginLimiter()
+    camera_slots = asyncio.Semaphore(3)
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI):
+        await backend.start()
+        try:
+            yield
+        finally:
+            await backend.stop()
+
+    app = FastAPI(title="FlashForge Dashboard", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+
+    host_checked = is_loopback(settings.bind) or bool(settings.allowed_hosts)
+    allowed_hosts = {"localhost", "127.0.0.1", "::1", settings.bind.lower(), *settings.allowed_hosts}
+
+    def client_key(request: Request) -> str:
+        return request.client.host if request.client else "unknown"
+
+    def hostname(header: str) -> str:
+        h = header.strip().lower()
+        if h.startswith("["):
+            return h[1:].split("]", 1)[0]
+        return h.rsplit(":", 1)[0] if h.count(":") == 1 else h
+
+    @app.middleware("http")
+    async def guard(request: Request, call_next):
+        path = request.url.path
+        # DNS-rebinding defence: only answer for hostnames we expect.
+        if host_checked and hostname(request.headers.get("host", "")) not in allowed_hosts:
+            return JSONResponse({"detail": "Unexpected Host header"}, status_code=400)
+        if path.startswith("/api/"):
+            if request.method not in ("GET", "HEAD"):
+                # Custom header forces a CORS preflight, which we never grant; Origin must also match.
+                origin = request.headers.get("origin")
+                if request.headers.get("x-ff-request") != "1" or (
+                    origin and hostname(origin.split("://", 1)[-1].split("/", 1)[0]) != hostname(request.headers.get("host", ""))
+                ):
+                    return JSONResponse({"detail": "Cross-site request blocked"}, status_code=403)
+            if (
+                settings.auth_required
+                and path not in ("/api/login", "/api/config")
+                and not valid_token(settings, request.cookies.get(COOKIE))
+            ):
+                return JSONResponse({"detail": "Login required"}, status_code=401)
+        response = await call_next(request)
+        response.headers["Content-Security-Policy"] = CSP
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+    def need_control(request: Request, action: str) -> None:
+        if settings.read_only:
+            raise HTTPException(403, "Dashboard is in read-only mode")
+        audit.info("%s from %s", action, client_key(request))
+
+    async def run(ok_coro) -> dict[str, Any]:
+        try:
+            ok = await ok_coro
+        except CommandError as err:
+            raise HTTPException(409, str(err)) from err
+        except Exception as err:  # printer/network failure; details stay in the server log
+            log.warning("command failed: %s", err.__class__.__name__)
+            raise HTTPException(502, "Printer command failed") from err
+        if not ok:
+            raise HTTPException(409, "Printer rejected the command")
+        return {"ok": True}
+
+    # ---- session
+    @app.get("/api/config")
+    async def config(request: Request):
+        return {
+            "auth_required": settings.auth_required,
+            "authenticated": (not settings.auth_required) or valid_token(settings, request.cookies.get(COOKIE)),
+            "read_only": settings.read_only,
+            "limits": {"nozzle": settings.max_nozzle, "bed": settings.max_bed, "speed": [settings.min_speed, settings.max_speed]},
+        }
+
+    @app.post("/api/login")
+    async def login(body: LoginBody, request: Request, response: Response):
+        key = client_key(request)
+        if not settings.auth_required:
+            return {"ok": True}
+        if limiter.blocked(key):
+            raise HTTPException(429, "Too many attempts; wait a minute")
+        if not hmac.compare_digest(body.password.encode(), (settings.password or "").encode()):
+            limiter.record_failure(key)
+            await asyncio.sleep(0.5)
+            raise HTTPException(401, "Wrong password")
+        response.set_cookie(
+            COOKIE, make_token(settings), max_age=settings.session_ttl, httponly=True,
+            samesite="strict", secure=request.url.scheme == "https", path="/",
+        )
+        return {"ok": True}
+
+    @app.post("/api/logout")
+    async def logout(response: Response):
+        response.delete_cookie(COOKIE, path="/")
+        return {"ok": True}
+
+    # ---- monitoring
+    @app.get("/api/status")
+    async def status():
+        return backend.status()
+
+    @app.get("/api/history")
+    async def history():
+        return backend.history()
+
+    @app.get("/api/files")
+    async def files():
+        return await backend.files()
+
+    @app.get("/api/files/thumb")
+    async def thumb(name: str):
+        # Only names the printer itself listed are ever forwarded to it.
+        if name not in {f["name"] for f in await backend.files()}:
+            raise HTTPException(404, "Unknown file")
+        data = await backend.thumbnail(name)
+        kind = sniff_image_type(data or b"")
+        if not data or kind == "application/octet-stream":
+            raise HTTPException(404, "No thumbnail")
+        return Response(data, media_type=kind, headers={"Cache-Control": "private, max-age=300"})
+
+    @app.get("/api/camera")
+    async def camera():
+        url = backend.camera_url
+        if not url:
+            raise HTTPException(404, "No camera")
+        if camera_slots.locked():
+            raise HTTPException(429, "Too many camera viewers")
+        await camera_slots.acquire()
+        session = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=None, sock_connect=5, sock_read=15))
+        try:
+            upstream = await session.get(url)
+            ctype = upstream.headers.get("Content-Type", "")
+            if upstream.status != 200 or not ctype.startswith("multipart/x-mixed-replace"):
+                upstream.release()
+                raise HTTPException(502, "Camera unavailable")
+        except HTTPException:
+            await session.close()
+            camera_slots.release()
+            raise
+        except Exception as err:
+            await session.close()
+            camera_slots.release()
+            raise HTTPException(502, "Camera unavailable") from err
+
+        async def stream():
+            try:
+                async for chunk in upstream.content.iter_chunked(16384):
+                    yield chunk
+            finally:
+                upstream.release()
+                await session.close()
+                camera_slots.release()
+
+        return StreamingResponse(stream(), media_type=ctype)
+
+    # ---- management
+    @app.post("/api/job/pause")
+    async def pause(request: Request):
+        need_control(request, "pause")
+        return await run(backend.pause())
+
+    @app.post("/api/job/resume")
+    async def resume(request: Request):
+        need_control(request, "resume")
+        return await run(backend.resume())
+
+    @app.post("/api/job/cancel")
+    async def cancel(body: CancelBody, request: Request):
+        need_control(request, "cancel")
+        if not body.confirm:
+            raise HTTPException(400, "Cancel requires confirm=true")
+        return await run(backend.cancel())
+
+    @app.post("/api/job/clear")
+    async def clear(request: Request):
+        need_control(request, "clear-platform")
+        return await run(backend.clear_platform())
+
+    @app.post("/api/led")
+    async def led(body: LedBody, request: Request):
+        need_control(request, f"led={body.on}")
+        return await run(backend.set_led(body.on))
+
+    @app.post("/api/speed")
+    async def speed(body: SpeedBody, request: Request):
+        need_control(request, f"speed={body.percent}")
+        if not settings.min_speed <= body.percent <= settings.max_speed:
+            raise HTTPException(422, f"Speed must be {settings.min_speed}-{settings.max_speed}%")
+        return await run(backend.set_speed(body.percent))
+
+    @app.post("/api/temp")
+    async def temp(body: TempBody, request: Request):
+        need_control(request, f"temp {body.target}={body.value}")
+        limit = settings.max_nozzle if body.target == "nozzle" else settings.max_bed
+        if not 0 <= body.value <= limit:
+            raise HTTPException(422, f"{body.target} target must be 0-{limit} C")
+        return await run(backend.set_temp(body.target, body.value))
+
+    @app.post("/api/print")
+    async def start_print(body: PrintBody, request: Request):
+        need_control(request, f"start-print {body.file!r}")
+        if not body.confirm:
+            raise HTTPException(400, "Starting a print requires confirm=true")
+        if backend.status().get("state") not in IDLE_STATES:
+            raise HTTPException(409, "Printer is busy")
+        if body.file not in {f["name"] for f in await backend.files()}:
+            raise HTTPException(404, "Unknown file")
+        if any(not 0 <= t <= 3 or not 1 <= s <= 4 for t, s in body.mapping.items()):
+            raise HTTPException(422, "Invalid tool/slot mapping")
+        return await run(backend.start_print(body.file, body.leveling, body.mapping))
+
+    app.mount("/", StaticFiles(directory=STATIC, html=True), name="static")
+    return app

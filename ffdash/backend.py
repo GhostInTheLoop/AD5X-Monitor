@@ -1,0 +1,516 @@
+"""Printer backends: the real FlashForge client and a hardware-free mock.
+
+Both expose the same async interface, and both return a *sanitized* status
+dict: the printer's serial number, check code, IP, MAC address and cloud
+registration codes never leave this module.
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+import random
+import struct
+import time
+import zlib
+from collections import deque
+from typing import Any, Protocol
+from urllib.parse import urlparse
+
+from .config import Settings
+
+log = logging.getLogger("ffdash.backend")
+
+HISTORY_LEN = 720  # ~1 hour at the default 5 s poll
+IDLE_STATES = {"ready", "completed", "cancelled"}
+
+
+class CommandError(Exception):
+    """A command was rejected (bad state, unsupported model, ...)."""
+
+
+class Backend(Protocol):
+    camera_url: str
+
+    async def start(self) -> None: ...
+    async def stop(self) -> None: ...
+    def status(self) -> dict[str, Any]: ...
+    def history(self) -> list[dict[str, Any]]: ...
+    async def files(self) -> list[dict[str, Any]]: ...
+    async def thumbnail(self, name: str) -> bytes | None: ...
+    async def pause(self) -> bool: ...
+    async def resume(self) -> bool: ...
+    async def cancel(self) -> bool: ...
+    async def clear_platform(self) -> bool: ...
+    async def set_led(self, on: bool) -> bool: ...
+    async def set_speed(self, percent: int) -> bool: ...
+    async def set_temp(self, target: str, value: int) -> bool: ...
+    async def start_print(self, name: str, leveling: bool, mapping: dict[int, int]) -> bool: ...
+
+
+def sniff_image_type(data: bytes) -> str:
+    if data.startswith(b"\x89PNG"):
+        return "image/png"
+    if data.startswith(b"\xff\xd8"):
+        return "image/jpeg"
+    return "application/octet-stream"
+
+
+# --------------------------------------------------------------------------- real
+
+
+class RealBackend:
+    def __init__(self, settings: Settings) -> None:
+        self.s = settings
+        self.camera_url = ""
+        self._client: Any = None
+        self._task: asyncio.Task | None = None
+        self._status: dict[str, Any] = {"connected": False, "error": "Connecting...", "state": "unknown"}
+        self._raw: Any = None
+        self._history: deque[dict[str, Any]] = deque(maxlen=HISTORY_LEN)
+        self._files_cache: list[dict[str, Any]] = []
+        self._wake = asyncio.Event()
+
+    # -- lifecycle
+    async def start(self) -> None:
+        self._task = asyncio.create_task(self._run(), name="ff-poll")
+
+    async def stop(self) -> None:
+        if self._task:
+            self._task.cancel()
+            await asyncio.gather(self._task, return_exceptions=True)
+        await self._close_client()
+
+    async def _close_client(self) -> None:
+        c, self._client = self._client, None
+        session = getattr(c, "_http_session", None)
+        if session is not None and not session.closed:
+            await session.close()
+
+    def _scrub(self, text: str) -> str:
+        for secret in (self.s.serial, self.s.check_code):
+            if secret:
+                text = text.replace(secret, "<redacted>")
+        return text
+
+    # -- polling
+    async def _run(self) -> None:
+        from flashforge import FlashForgeClient  # imported lazily so mock mode needs no printer lib
+
+        delay = 2.0
+        while True:
+            try:
+                if self._client is None:
+                    client = FlashForgeClient(self.s.printer_host, self.s.serial, self.s.check_code)
+                    self._client = client
+                    if not await client.initialize():
+                        raise RuntimeError("Printer did not accept the connection (check LAN mode, serial and check code)")
+                info = await self._client.info.get()
+                if info is None:
+                    raise RuntimeError("Printer returned no status")
+                self._client.cache_details(info)
+                self._raw = info
+                if not getattr(info, "camera_stream_url", ""):
+                    try:
+                        info.camera_stream_url = await self._client.detect_camera_stream()
+                    except Exception:  # camera is optional
+                        pass
+                self._status = self._sanitize(info)
+                self.camera_url = self._camera_url(info)
+                self._record(self._status)
+                delay = 2.0
+                try:
+                    await asyncio.wait_for(self._wake.wait(), timeout=self.s.poll_seconds)
+                except asyncio.TimeoutError:
+                    pass
+                self._wake.clear()
+            except asyncio.CancelledError:
+                raise
+            except Exception as err:
+                msg = self._scrub(str(err)) or err.__class__.__name__
+                log.warning("poll failed: %s", msg)
+                self._status = {**self._status, "connected": False, "error": msg}
+                await self._close_client()
+                await asyncio.sleep(delay)
+                delay = min(delay * 2, 30.0)
+
+    def _camera_url(self, info: Any) -> str:
+        """Only ever proxy a stream on the printer itself (no SSRF via a crafted URL)."""
+        default = f"http://{self.s.printer_host}:8080/?action=stream"
+        url = getattr(info, "camera_stream_url", "") or ""
+        try:
+            u = urlparse(url)
+            if u.scheme == "http" and u.hostname == self.s.printer_host:
+                return url
+        except ValueError:
+            pass
+        return default if url else ""
+
+    def _record(self, st: dict[str, Any]) -> None:
+        t = st["temps"]
+        self._history.append(
+            {
+                "t": int(time.time()),
+                "nozzle": t["nozzle"]["current"],
+                "nozzle_target": t["nozzle"]["target"],
+                "bed": t["bed"]["current"],
+                "bed_target": t["bed"]["target"],
+                "chamber": (t["chamber"] or {}).get("current"),
+                "progress": st["progress"],
+            }
+        )
+
+    @staticmethod
+    def _sanitize(i: Any) -> dict[str, Any]:
+        """Whitelist of fields sent to the browser. Never add ip/mac/serial/codes here."""
+
+        def temp(x: Any) -> dict[str, float]:
+            return {"current": round(float(x.current), 1), "target": round(float(x.set), 1)}
+
+        station = None
+        if getattr(i, "has_matl_station", False) and i.matl_station_info:
+            m = i.matl_station_info
+            station = {
+                "current_slot": m.current_slot,
+                "loading_slot": m.current_load_slot,
+                "slots": [
+                    {
+                        "id": s.slot_id,
+                        "name": s.material_name,
+                        "color": s.material_color,
+                        "has_filament": s.has_filament,
+                    }
+                    for s in m.slot_infos
+                ],
+            }
+        state = getattr(i.machine_state, "value", str(i.machine_state))
+        return {
+            "connected": True,
+            "error": "",
+            "updated_at": int(time.time()),
+            "name": i.name,
+            "model": i.model or ("AD5X" if i.is_ad5x else ""),
+            "firmware": i.firmware_version,
+            "state": state,
+            "status": i.status,
+            "error_code": i.error_code,
+            "progress": round(float(i.print_progress) * 100, 1),
+            "file": i.print_file_name,
+            "layer": i.current_print_layer,
+            "total_layers": i.total_print_layers,
+            "elapsed_s": i.print_duration,
+            "remaining_s": int(i.estimated_time) if state == "printing" else None,
+            "eta": i.print_eta,
+            "speed_adjust": i.print_speed_adjust,
+            "z_offset": i.z_axis_compensation,
+            "temps": {
+                "nozzle": temp(i.extruder),
+                "bed": temp(i.print_bed),
+                "chamber": temp(i.chamber) if i.has_chamber_sensor and i.chamber else None,
+            },
+            "fans": {
+                "cooling": i.cooling_fan_speed,
+                "chamber": i.chamber_fan_speed,
+                "external_on": i.external_fan_on,
+                "internal_on": i.internal_fan_on,
+            },
+            "led": i.lights_on,
+            "door_open": i.door_open if i.has_door_sensor else None,
+            "tvoc": i.tvoc if i.is_pro else None,
+            "filament": {"type": i.filament_type, "length_m": round(i.est_length, 2), "weight_g": round(i.est_weight, 1)},
+            "station": station,
+            "lifetime": {"print_time": i.formatted_total_run_time, "filament_m": round(i.cumulative_filament, 1)},
+            "disk_free": i.free_disk_space,
+            "caps": {
+                "ad5x": i.is_ad5x,
+                "creator5": i.is_creator5 or i.is_creator5_pro,
+                "camera": bool(i.has_camera or i.camera_stream_url),
+                "pro": i.is_pro,
+            },
+        }
+
+    # -- reads
+    def status(self) -> dict[str, Any]:
+        return self._status
+
+    def history(self) -> list[dict[str, Any]]:
+        return list(self._history)
+
+    async def files(self) -> list[dict[str, Any]]:
+        c = self._client
+        if c is None:
+            return self._files_cache
+        out: dict[str, dict[str, Any]] = {}
+        try:
+            for e in await c.files.get_recent_file_list():
+                if not e.gcode_file_name:
+                    continue
+                out[e.gcode_file_name] = {
+                    "name": e.gcode_file_name,
+                    "print_time_s": e.printing_time or None,
+                    "weight_g": e.total_filament_weight,
+                    "multicolor": bool(e.use_matl_station),
+                    "tools": [
+                        {"tool_id": t.tool_id, "color": t.material_color, "material": t.material_name, "slot_id": t.slot_id}
+                        for t in (e.gcode_tool_datas or [])
+                    ],
+                }
+        except Exception as err:
+            log.warning("recent file list failed: %s", self._scrub(str(err)))
+        try:
+            for name in await c.files.get_file_list():
+                out.setdefault(name, {"name": name, "print_time_s": None, "weight_g": None, "multicolor": False, "tools": []})
+        except Exception as err:
+            log.info("file list failed: %s", self._scrub(str(err)))
+        if out:
+            self._files_cache = sorted(out.values(), key=lambda f: f["name"].lower())
+        return self._files_cache
+
+    async def thumbnail(self, name: str) -> bytes | None:
+        if self._client is None:
+            return None
+        return await self._client.files.get_gcode_thumbnail(name)
+
+    # -- commands
+    def _need_client(self) -> Any:
+        if self._client is None:
+            raise CommandError("Printer is not connected")
+        return self._client
+
+    async def _done(self, ok: bool) -> bool:
+        self._wake.set()
+        return bool(ok)
+
+    async def pause(self) -> bool:
+        return await self._done(await self._need_client().job_control.pause_print_job())
+
+    async def resume(self) -> bool:
+        return await self._done(await self._need_client().job_control.resume_print_job())
+
+    async def cancel(self) -> bool:
+        return await self._done(await self._need_client().job_control.cancel_print_job())
+
+    async def clear_platform(self) -> bool:
+        return await self._done(await self._need_client().job_control.clear_platform())
+
+    async def set_led(self, on: bool) -> bool:
+        c = self._need_client()
+        return await self._done(await (c.control.set_led_on() if on else c.control.set_led_off()))
+
+    async def set_speed(self, percent: int) -> bool:
+        return await self._done(await self._need_client().control.set_speed_override(percent))
+
+    async def set_temp(self, target: str, value: int) -> bool:
+        tc = self._need_client().temp_control
+        if target == "nozzle":
+            ok = await (tc.set_extruder_temp(value) if value else tc.cancel_extruder_temp())
+        else:
+            ok = await (tc.set_bed_temp(value) if value else tc.cancel_bed_temp())
+        return await self._done(ok)
+
+    async def start_print(self, name: str, leveling: bool, mapping: dict[int, int]) -> bool:
+        from flashforge.models import AD5XLocalJobParams, AD5XMaterialMapping, AD5XSingleColorJobParams
+
+        c = self._need_client()
+        st = self._status
+        if st.get("caps", {}).get("creator5"):
+            raise CommandError("Starting local prints on Creator 5 series is not supported over the local API")
+        if not st.get("caps", {}).get("ad5x"):
+            return await self._done(await c.job_control.print_local_file(name, leveling))
+
+        entry = next((f for f in self._files_cache if f["name"] == name), None)
+        if not entry or not entry["multicolor"]:
+            return await self._done(
+                await c.job_control.start_ad5x_single_color_job(AD5XSingleColorJobParams(file_name=name, leveling_before_print=leveling))
+            )
+
+        slots = {s["id"]: s for s in (st.get("station") or {}).get("slots", [])}
+        maps = []
+        for tool in entry["tools"]:
+            slot_id = mapping.get(tool["tool_id"])
+            slot = slots.get(slot_id)
+            if slot is None or not slot["has_filament"]:
+                raise CommandError(f"Tool {tool['tool_id'] + 1} needs a loaded slot")
+            maps.append(
+                AD5XMaterialMapping(
+                    tool_id=tool["tool_id"],
+                    slot_id=slot_id,
+                    material_name=slot["name"] or tool["material"] or "PLA",
+                    tool_material_color=tool["color"],
+                    slot_material_color=slot["color"],
+                )
+            )
+        if not maps:
+            raise CommandError("No material mapping available for this file")
+        return await self._done(
+            await c.job_control.start_ad5x_multi_color_job(
+                AD5XLocalJobParams(file_name=name, leveling_before_print=leveling, material_mappings=maps)
+            )
+        )
+
+
+# --------------------------------------------------------------------------- mock
+
+
+def _png(w: int, h: int, c1: tuple[int, int, int], c2: tuple[int, int, int]) -> bytes:
+    rows = b""
+    for y in range(h):
+        f = y / max(h - 1, 1)
+        px = bytes(int(a + (b - a) * f) for a, b in zip(c1, c2)) * w
+        rows += b"\x00" + px
+
+    def chunk(tag: bytes, data: bytes) -> bytes:
+        body = tag + data
+        return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body) & 0xFFFFFFFF)
+
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
+
+
+class MockBackend:
+    """Simulates an AD5X so the UI and API can be run and tested without hardware."""
+
+    camera_url = ""
+
+    def __init__(self, settings: Settings) -> None:
+        self.s = settings
+        self._t0 = time.time()
+        self._task: asyncio.Task | None = None
+        self._history: deque[dict[str, Any]] = deque(maxlen=HISTORY_LEN)
+        self.state = "printing"
+        self.progress = 0.42
+        self.file = "benchy_4color.gcode"
+        self.nozzle = 215.0
+        self.nozzle_t = 215.0
+        self.bed = 60.0
+        self.bed_t = 60.0
+        self.led = True
+        self.speed = 100
+        self.total_layers = 240
+        self.calls: list[tuple] = []
+        self.slots = [
+            {"id": 1, "name": "PLA", "color": "#e5483d", "has_filament": True},
+            {"id": 2, "name": "PLA", "color": "#2f7de1", "has_filament": True},
+            {"id": 3, "name": "PETG", "color": "#f2c230", "has_filament": True},
+            {"id": 4, "name": "", "color": "", "has_filament": False},
+        ]
+        self._files = [
+            {"name": "benchy_4color.gcode", "print_time_s": 5400, "weight_g": 21.5, "multicolor": True,
+             "tools": [{"tool_id": 0, "color": "#ff0000", "material": "PLA", "slot_id": 1}, {"tool_id": 1, "color": "#0000ff", "material": "PLA", "slot_id": 2}]},
+            {"name": "calibration_cube.gcode", "print_time_s": 1500, "weight_g": 6.0, "multicolor": False, "tools": []},
+            {"name": "phone_stand <b>test</b>.gcode", "print_time_s": 9000, "weight_g": 38.0, "multicolor": False, "tools": []},
+        ]
+
+    async def start(self) -> None:
+        self._task = asyncio.create_task(self._tick(), name="mock-tick")
+
+    async def stop(self) -> None:
+        if self._task:
+            self._task.cancel()
+            await asyncio.gather(self._task, return_exceptions=True)
+
+    async def _tick(self) -> None:
+        while True:
+            self._step(self.s.poll_seconds)
+            st = self.status()
+            t = st["temps"]
+            self._history.append(
+                {"t": int(time.time()), "nozzle": t["nozzle"]["current"], "nozzle_target": t["nozzle"]["target"],
+                 "bed": t["bed"]["current"], "bed_target": t["bed"]["target"], "chamber": None, "progress": st["progress"]}
+            )
+            await asyncio.sleep(self.s.poll_seconds)
+
+    def _step(self, dt: float) -> None:
+        if self.state == "printing":
+            self.progress = min(1.0, self.progress + dt / 1800)
+            if self.progress >= 1.0:
+                self.state = "completed"
+                self.nozzle_t = self.bed_t = 0
+        for attr, tgt in (("nozzle", "nozzle_t"), ("bed", "bed_t")):
+            cur, goal = getattr(self, attr), getattr(self, tgt) or 25.0
+            setattr(self, attr, cur + (goal - cur) * 0.3 + random.uniform(-0.3, 0.3))
+
+    def status(self) -> dict[str, Any]:
+        printing = self.state in {"printing", "paused"}
+        layer = int(self.progress * self.total_layers) if printing else 0
+        return {
+            "connected": True, "error": "", "updated_at": int(time.time()),
+            "name": "AD5X (mock)", "model": "AD5X", "firmware": "3.1.8",
+            "state": self.state, "status": self.state.upper(), "error_code": "",
+            "progress": round(self.progress * 100, 1) if printing else 0.0,
+            "file": self.file if printing else "", "layer": layer, "total_layers": self.total_layers if printing else 0,
+            "elapsed_s": int(self.progress * 5400), "remaining_s": int((1 - self.progress) * 5400) if self.state == "printing" else None,
+            "eta": "00:52", "speed_adjust": self.speed, "z_offset": 0.0,
+            "temps": {"nozzle": {"current": round(self.nozzle, 1), "target": self.nozzle_t},
+                      "bed": {"current": round(self.bed, 1), "target": self.bed_t}, "chamber": None},
+            "fans": {"cooling": 100, "chamber": 0, "external_on": False, "internal_on": False},
+            "led": self.led, "door_open": None, "tvoc": None,
+            "filament": {"type": "PLA", "length_m": 7.2, "weight_g": 21.5},
+            "station": {"current_slot": 1, "loading_slot": 0, "slots": self.slots},
+            "lifetime": {"print_time": "412h:30m", "filament_m": 9120.5}, "disk_free": "5.31",
+            "caps": {"ad5x": True, "creator5": False, "camera": False, "pro": False},
+        }
+
+    def history(self) -> list[dict[str, Any]]:
+        return list(self._history)
+
+    async def files(self) -> list[dict[str, Any]]:
+        return self._files
+
+    async def thumbnail(self, name: str) -> bytes | None:
+        seed = sum(map(ord, name))
+        return _png(96, 96, (40 + seed % 90, 60, 120), (220, 180 - seed % 60, 70))
+
+    async def pause(self) -> bool:
+        self.calls.append(("pause",))
+        if self.state != "printing":
+            return False
+        self.state = "paused"
+        return True
+
+    async def resume(self) -> bool:
+        self.calls.append(("resume",))
+        if self.state != "paused":
+            return False
+        self.state = "printing"
+        return True
+
+    async def cancel(self) -> bool:
+        self.calls.append(("cancel",))
+        self.state, self.progress, self.nozzle_t, self.bed_t = "cancelled", 0.0, 0, 0
+        return True
+
+    async def clear_platform(self) -> bool:
+        self.calls.append(("clear",))
+        self.state = "ready"
+        return True
+
+    async def set_led(self, on: bool) -> bool:
+        self.calls.append(("led", on))
+        self.led = on
+        return True
+
+    async def set_speed(self, percent: int) -> bool:
+        self.calls.append(("speed", percent))
+        self.speed = percent
+        return True
+
+    async def set_temp(self, target: str, value: int) -> bool:
+        self.calls.append(("temp", target, value))
+        setattr(self, "nozzle_t" if target == "nozzle" else "bed_t", float(value))
+        return True
+
+    async def start_print(self, name: str, leveling: bool, mapping: dict[int, int]) -> bool:
+        self.calls.append(("print", name, leveling, dict(mapping)))
+        entry = next((f for f in self._files if f["name"] == name), None)
+        if entry and entry["multicolor"]:
+            slots = {s["id"]: s for s in self.slots}
+            for t in entry["tools"]:
+                s = slots.get(mapping.get(t["tool_id"]))
+                if not s or not s["has_filament"]:
+                    raise CommandError(f"Tool {t['tool_id'] + 1} needs a loaded slot")
+        self.file, self.state, self.progress = name, "printing", 0.0
+        self.nozzle_t, self.bed_t = 215.0, 60.0
+        return True
+
+
+def make_backend(settings: Settings) -> Backend:
+    return MockBackend(settings) if settings.mock else RealBackend(settings)

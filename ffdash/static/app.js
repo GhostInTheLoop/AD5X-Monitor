@@ -1,0 +1,346 @@
+"use strict";
+// All printer-supplied text (file names, material names...) is inserted with
+// textContent only, never innerHTML.
+
+const $ = (id) => document.getElementById(id);
+const state = { cfg: null, status: null, files: [], thumbFor: null, timers: [], lastStatusOk: 0 };
+
+function h(tag, props, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (k === "class") el.className = v;
+    else if (k === "text") el.textContent = v;
+    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else if (v !== false && v != null) el.setAttribute(k, v === true ? "" : v);
+  }
+  for (const kid of kids.flat()) if (kid != null) el.append(kid);
+  return el;
+}
+
+class ApiError extends Error {
+  constructor(status, message) { super(message); this.status = status; }
+}
+
+async function api(path, body) {
+  const opts = { credentials: "same-origin" };
+  if (body !== undefined) {
+    opts.method = "POST";
+    opts.headers = { "Content-Type": "application/json", "X-FF-Request": "1" };
+    opts.body = JSON.stringify(body);
+  }
+  const res = await fetch(path, opts);
+  if (res.status === 401 && path !== "/api/login") { showLogin(); throw new ApiError(401, "Login required"); }
+  let data = null;
+  try { data = await res.json(); } catch (_) { /* non-JSON body */ }
+  if (!res.ok) throw new ApiError(res.status, (data && data.detail && (typeof data.detail === "string" ? data.detail : "Invalid request")) || `HTTP ${res.status}`);
+  return data;
+}
+
+function toast(msg, isErr) {
+  const t = $("toast");
+  t.textContent = msg; t.className = "toast" + (isErr ? " err" : ""); t.hidden = false;
+  clearTimeout(toast._t); toast._t = setTimeout(() => { t.hidden = true; }, isErr ? 6000 : 2500);
+}
+
+async function act(path, body, okMsg) {
+  try { await api(path, body); if (okMsg) toast(okMsg); refreshSoon(); }
+  catch (e) { if (e.status !== 401) toast(e.message, true); }
+}
+
+// ------------------------------------------------------------ formatting
+const fmtDur = (s) => {
+  if (s == null || !isFinite(s)) return "–";
+  s = Math.max(0, Math.round(s));
+  const hh = Math.floor(s / 3600), mm = Math.floor((s % 3600) / 60);
+  return hh ? `${hh}h ${String(mm).padStart(2, "0")}m` : `${mm}m ${String(s % 60).padStart(2, "0")}s`;
+};
+const fmtTemp = (t) => (t == null ? "–" : `${t.toFixed(0)}°`);
+const SAFE_COLOR = /^#[0-9a-fA-F]{3,8}$/;
+
+// ------------------------------------------------------------ dialogs
+function confirmDialog(title, bodyNode, yesLabel, danger) {
+  return new Promise((resolve) => {
+    const dlg = $("confirm-dlg"), yes = $("confirm-yes");
+    $("confirm-title").textContent = title;
+    $("confirm-body").replaceChildren(bodyNode);
+    yes.textContent = yesLabel || "Confirm";
+    yes.className = "btn " + (danger ? "btn-danger" : "btn-primary");
+    let result = false;
+    const onSubmit = (e) => { e.preventDefault(); result = true; dlg.close(); };
+    const onNo = () => dlg.close();
+    const onClose = () => {
+      $("confirm-form").removeEventListener("submit", onSubmit);
+      $("confirm-no").removeEventListener("click", onNo);
+      dlg.removeEventListener("close", onClose);
+      resolve(result);
+    };
+    $("confirm-form").addEventListener("submit", onSubmit);
+    $("confirm-no").addEventListener("click", onNo);
+    dlg.addEventListener("close", onClose);
+    dlg.showModal();
+    $("confirm-no").focus();
+  });
+}
+
+function showLogin() {
+  const dlg = $("login-dlg");
+  if (!dlg.open) { $("app").hidden = true; dlg.showModal(); $("login-pw").focus(); }
+}
+
+$("login-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const err = $("login-err");
+  try {
+    await api("/api/login", { password: $("login-pw").value });
+    $("login-pw").value = ""; err.hidden = true; $("login-dlg").close();
+    await start();
+  } catch (ex) { err.textContent = ex.message; err.hidden = false; }
+});
+$("logout").addEventListener("click", async () => {
+  try { await api("/api/logout", {}); } catch (_) { /* ignore */ }
+  stop(); showLogin();
+});
+
+// ------------------------------------------------------------ rendering
+const STATE_CLASS = { printing: "pill-busy", heating: "pill-busy", ready: "pill-on", completed: "pill-on", paused: "pill-warn", pausing: "pill-warn", error: "pill-off", cancelled: "pill-warn" };
+
+function render(st) {
+  state.status = st;
+  $("printer-name").textContent = st.name || "Printer";
+  $("printer-meta").textContent = [st.model, st.firmware && `fw ${st.firmware}`].filter(Boolean).join(" · ");
+  const stale = Date.now() / 1000 - st.updated_at > 30;
+  const conn = $("conn");
+  conn.textContent = st.connected && !stale ? "online" : st.connected ? "stale" : "offline";
+  conn.className = "pill " + (st.connected && !stale ? "pill-on" : "pill-off");
+  const banner = $("banner");
+  banner.hidden = st.connected;
+  if (!st.connected) banner.textContent = "Printer unreachable: " + (st.error || "unknown error") + ". Showing last known values.";
+
+  const stEl = $("state");
+  stEl.textContent = st.state; stEl.className = "pill " + (STATE_CLASS[st.state] || "");
+
+  const active = ["printing", "paused", "pausing", "heating"].includes(st.state);
+  $("job-file").textContent = st.file || "No active job";
+  $("bar-fill").style.width = `${active || st.state === "completed" ? st.progress : 0}%`;
+  $("bar").setAttribute("aria-valuenow", String(Math.round(st.progress)));
+  $("s-progress").textContent = active ? `${st.progress.toFixed(1)}%` : "–";
+  $("s-layer").textContent = st.total_layers ? `${st.layer} / ${st.total_layers}` : "–";
+  $("s-elapsed").textContent = active ? fmtDur(st.elapsed_s) : "–";
+  $("s-remaining").textContent = st.remaining_s != null ? fmtDur(st.remaining_s) : "–";
+  $("b-pause").disabled = st.state !== "printing";
+  $("b-resume").disabled = st.state !== "paused";
+  $("b-cancel").disabled = !active;
+  $("b-clear").disabled = !["completed", "cancelled"].includes(st.state);
+  const errLine = $("error-line");
+  errLine.hidden = !(st.error_code && st.error_code !== "0" && st.state === "error");
+  errLine.textContent = `Printer error code: ${st.error_code}`;
+  updateThumb(st.file);
+
+  const t = st.temps;
+  $("t-nozzle").textContent = fmtTemp(t.nozzle.current); $("t-nozzle-t").textContent = `/ ${fmtTemp(t.nozzle.target)}`;
+  $("t-bed").textContent = fmtTemp(t.bed.current); $("t-bed-t").textContent = `/ ${fmtTemp(t.bed.target)}`;
+  $("t-chamber-wrap").hidden = !t.chamber;
+  if (t.chamber) { $("t-chamber").textContent = fmtTemp(t.chamber.current); $("t-chamber-t").textContent = `/ ${fmtTemp(t.chamber.target)}`; }
+
+  renderSlots(st);
+  renderKv(st);
+  const led = $("led");
+  if (document.activeElement !== led) led.checked = !!st.led;
+  const sp = $("speed");
+  if (document.activeElement !== sp) { sp.value = st.speed_adjust || 100; $("speed-out").textContent = `${sp.value}%`; }
+  setupCamera(st);
+}
+
+function renderSlots(st) {
+  const card = $("card-fil"), box = $("slots");
+  const stn = st.station;
+  card.hidden = !stn && !st.filament.type;
+  box.replaceChildren();
+  if (stn) {
+    for (const s of stn.slots) {
+      const sw = h("span", { class: "swatch" + (s.has_filament ? "" : " empty"), title: s.color || "empty" });
+      if (s.has_filament && SAFE_COLOR.test(s.color)) sw.style.background = s.color;
+      box.append(h("div", { class: "slot" + (s.id === stn.current_slot ? " active" : "") }, sw,
+        h("div", {}, h("div", { class: "v", text: `Slot ${s.id}` }), h("div", { class: "muted", text: s.has_filament ? (s.name || "filament") : "empty" }))));
+    }
+  }
+  $("fil-line").textContent = st.filament.type ? `Job: ${st.filament.type} · ${st.filament.weight_g} g · ${st.filament.length_m} m` : "";
+}
+
+function renderKv(st) {
+  const rows = [
+    ["Z offset", `${st.z_offset} mm`],
+    ["Print speed", `${st.speed_adjust}%`],
+    ["Cooling fan", `${st.fans.cooling}%`],
+    ["Chamber fan", `${st.fans.chamber}%`],
+    ["Free disk", `${st.disk_free} GB`],
+    ["Lifetime", `${st.lifetime.print_time} · ${st.lifetime.filament_m} m`],
+  ];
+  if (st.door_open != null) rows.push(["Door", st.door_open ? "open" : "closed"]);
+  if (st.tvoc != null) rows.push(["TVOC", String(st.tvoc)]);
+  $("kv").replaceChildren(...rows.flatMap(([k, v]) => [h("dt", { text: k }), h("dd", { text: v })]));
+}
+
+function updateThumb(file) {
+  const img = $("job-thumb");
+  if (!file) { img.hidden = true; state.thumbFor = null; return; }
+  if (state.thumbFor === file) return;
+  state.thumbFor = file;
+  if (!state.files.some((f) => f.name === file)) { img.hidden = true; return; }
+  img.onload = () => { img.hidden = false; }; img.onerror = () => { img.hidden = true; };
+  img.src = "/api/files/thumb?name=" + encodeURIComponent(file);
+}
+
+// ------------------------------------------------------------ chart
+function drawChart(hist) {
+  const cv = $("chart"), ctx = cv.getContext("2d");
+  const dpr = window.devicePixelRatio || 1;
+  const W = Math.max(200, Math.round(cv.clientWidth)), H = Math.round(cv.clientHeight) || 170;
+  if (cv.width !== W * dpr || cv.height !== H * dpr) { cv.width = W * dpr; cv.height = H * dpr; }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const css = getComputedStyle(document.documentElement);
+  const col = (n) => css.getPropertyValue(n).trim();
+  ctx.clearRect(0, 0, W, H);
+  const padL = 36, padB = 18, padT = 8, padR = 8;
+  const series = [["nozzle", "--nozzle"], ["bed", "--bed"], ["chamber", "--chamber"]];
+  const vals = hist.flatMap((p) => [p.nozzle, p.nozzle_target, p.bed, p.bed_target, p.chamber]).filter((v) => v != null);
+  const hi = Math.max(60, ...vals) * 1.05;
+  const t0 = hist.length ? hist[0].t : 0, t1 = hist.length ? hist[hist.length - 1].t : 1, span = Math.max(1, t1 - t0);
+  const X = (t) => padL + ((t - t0) / span) * (W - padL - padR);
+  const Y = (v) => H - padB - (v / hi) * (H - padB - padT);
+  ctx.font = "11px system-ui, sans-serif"; ctx.fillStyle = col("--muted"); ctx.strokeStyle = col("--line"); ctx.lineWidth = 1;
+  for (let i = 0; i <= 4; i++) {
+    const v = (hi / 4) * i, y = Y(v);
+    ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR, y); ctx.stroke();
+    ctx.fillText(String(Math.round(v)), 4, y + 4);
+  }
+  if (hist.length < 2) return;
+  for (const [key, cssVar] of series) {
+    for (const dashed of [false, true]) {
+      const field = dashed ? `${key}_target` : key;
+      if (dashed && key === "chamber") continue;
+      ctx.beginPath(); ctx.strokeStyle = col(cssVar); ctx.lineWidth = dashed ? 1 : 2; ctx.setLineDash(dashed ? [4, 4] : []);
+      let started = false;
+      for (const p of hist) {
+        const v = p[field];
+        if (v == null) continue;
+        started ? ctx.lineTo(X(p.t), Y(v)) : (ctx.moveTo(X(p.t), Y(v)), (started = true));
+      }
+      ctx.stroke();
+    }
+  }
+  ctx.setLineDash([]);
+  const label = span < 120 ? `last ${Math.round(span)} s` : `last ${Math.round(span / 60)} min`;
+  ctx.fillStyle = col("--muted"); ctx.textAlign = "right"; ctx.fillText(label, W - padR, H - 4); ctx.textAlign = "left";
+}
+
+// ------------------------------------------------------------ camera
+function setupCamera(st) {
+  const card = $("card-cam"), img = $("cam");
+  card.hidden = !st.caps.camera;
+  const want = st.caps.camera && !document.hidden;
+  if (want && !img.getAttribute("src")) img.src = "/api/camera";
+  if (!want && img.getAttribute("src")) img.removeAttribute("src"); // frees the proxy slot
+}
+document.addEventListener("visibilitychange", () => { if (state.status) setupCamera(state.status); });
+
+// ------------------------------------------------------------ files
+async function loadFiles() {
+  try { state.files = await api("/api/files"); } catch (_) { return; }
+  state.thumbFor = null; if (state.status) updateThumb(state.status.file);
+  const list = $("files");
+  list.replaceChildren();
+  if (!state.files.length) { list.append(h("li", { class: "muted", text: "No files reported by the printer." })); return; }
+  for (const f of state.files) {
+    const img = h("img", { alt: "", loading: "lazy", src: "/api/files/thumb?name=" + encodeURIComponent(f.name) });
+    img.onerror = () => { img.style.visibility = "hidden"; };
+    const meta = [f.print_time_s ? fmtDur(f.print_time_s) : null, f.weight_g ? `${f.weight_g.toFixed(1)} g` : null, f.multicolor ? "multicolor" : null].filter(Boolean).join(" · ");
+    list.append(h("li", {}, img,
+      h("div", { class: "meta" }, h("div", { class: "name", text: f.name, title: f.name }), h("div", { class: "muted", text: meta })),
+      h("button", { class: "btn file-start", text: "Print…", onclick: () => startPrintFlow(f) })));
+  }
+}
+
+async function startPrintFlow(f) {
+  const st = state.status;
+  if (!st || !["ready", "completed", "cancelled"].includes(st.state)) { toast("Printer is busy", true); return; }
+  if (st.caps.creator5) { toast("Starting prints is not supported for this model", true); return; }
+  const body = h("div", {}, h("p", {}, "Start ", h("strong", { text: f.name }), "?"));
+  const level = h("input", { type: "checkbox", id: "p-level", checked: true });
+  body.append(h("label", { class: "switch" }, level, h("span", { text: "Level bed before printing" })));
+  const picks = [];
+  if (st.caps.ad5x && f.multicolor) {
+    const slots = (st.station && st.station.slots) || [];
+    const grid = h("div", { class: "map" });
+    for (const t of f.tools) {
+      const sel = h("select", { "aria-label": `Slot for tool ${t.tool_id + 1}` });
+      for (const s of slots) sel.append(h("option", { value: String(s.id), text: `Slot ${s.id}: ${s.has_filament ? (s.name || "filament") + " " + s.color : "empty"}`, disabled: !s.has_filament, selected: s.id === t.slot_id }));
+      picks.push([t.tool_id, sel]);
+      grid.append(h("span", { text: `Tool ${t.tool_id + 1} (${t.material || "?"})` }), sel);
+    }
+    body.append(h("p", { class: "muted", text: "Assign each color in the file to a loaded filament slot." }), grid);
+  }
+  body.append(h("p", { class: "muted", text: "Make sure the build plate is clear." }));
+  if (!(await confirmDialog("Start print", body, "Start print"))) return;
+  const mapping = {};
+  for (const [tool, sel] of picks) mapping[tool] = parseInt(sel.value, 10);
+  await act("/api/print", { file: f.name, leveling: level.checked, confirm: true, mapping }, "Print started");
+}
+
+// ------------------------------------------------------------ polling
+async function refreshStatus() {
+  try { render(await api("/api/status")); state.lastStatusOk = Date.now(); }
+  catch (e) { if (e.status !== 401) { const c = $("conn"); c.textContent = "no link"; c.className = "pill pill-off"; } }
+}
+async function refreshHistory() { try { drawChart(await api("/api/history")); } catch (_) { /* ignore */ } }
+function refreshSoon() { setTimeout(() => { refreshStatus(); refreshHistory(); }, 800); }
+
+function stop() { state.timers.forEach(clearInterval); state.timers = []; $("cam").removeAttribute("src"); }
+async function start() {
+  stop();
+  $("app").hidden = false;
+  document.body.classList.toggle("readonly", state.cfg.read_only);
+  $("logout").hidden = !state.cfg.auth_required;
+  const temp = $("temp-value");
+  $("temp-form").dataset.max = JSON.stringify(state.cfg.limits);
+  const sp = $("speed"); sp.min = state.cfg.limits.speed[0]; sp.max = state.cfg.limits.speed[1];
+  temp.max = state.cfg.limits.nozzle;
+  await Promise.all([refreshStatus(), refreshHistory(), loadFiles()]);
+  state.timers.push(setInterval(refreshStatus, 2000), setInterval(refreshHistory, 10000));
+}
+
+// ------------------------------------------------------------ controls
+$("b-pause").addEventListener("click", () => act("/api/job/pause", {}, "Pausing"));
+$("b-resume").addEventListener("click", () => act("/api/job/resume", {}, "Resuming"));
+$("b-clear").addEventListener("click", () => act("/api/job/clear", {}, "Platform cleared"));
+$("b-cancel").addEventListener("click", async () => {
+  const f = state.status && state.status.file;
+  const ok = await confirmDialog("Cancel this print?", h("p", {}, "The print", f ? [" ", h("strong", { text: f })] : "", " will be stopped and cannot be resumed."), "Cancel print", true);
+  if (ok) await act("/api/job/cancel", { confirm: true }, "Print cancelled");
+});
+$("led").addEventListener("change", (e) => act("/api/led", { on: e.target.checked }));
+$("speed").addEventListener("input", (e) => { $("speed-out").textContent = `${e.target.value}%`; });
+$("speed").addEventListener("change", (e) => act("/api/speed", { percent: parseInt(e.target.value, 10) }, "Speed set"));
+$("temp-target").addEventListener("change", () => {
+  const lim = state.cfg.limits; $("temp-value").max = $("temp-target").value === "nozzle" ? lim.nozzle : lim.bed;
+});
+$("temp-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const v = parseInt($("temp-value").value, 10);
+  if (Number.isNaN(v)) return toast("Enter a temperature", true);
+  act("/api/temp", { target: $("temp-target").value, value: v }, "Target set");
+});
+$("temp-off").addEventListener("click", () => act("/api/temp", { target: $("temp-target").value, value: 0 }, "Heater off"));
+$("files-refresh").addEventListener("click", loadFiles);
+
+// ------------------------------------------------------------ boot
+(async () => {
+  try {
+    state.cfg = await api("/api/config");
+    if (state.cfg.auth_required && !state.cfg.authenticated) showLogin();
+    else await start();
+  } catch (e) {
+    $("banner").hidden = false; $("banner").textContent = "Cannot reach the dashboard server: " + e.message;
+  }
+})();
+window.addEventListener("resize", () => { clearTimeout(window._rz); window._rz = setTimeout(refreshHistory, 200); });

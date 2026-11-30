@@ -1,0 +1,97 @@
+"""Settings, read from environment variables only.
+
+Nothing sensitive is ever read from or written to a file by this app, and the
+printer's serial number and check code are never sent to the browser.
+"""
+from __future__ import annotations
+
+import ipaddress
+import os
+import secrets
+from dataclasses import dataclass, field
+from typing import Mapping
+
+
+class ConfigError(Exception):
+    """Raised for an unsafe or incomplete configuration."""
+
+
+def _flag(value: str | None) -> bool:
+    return (value or "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def is_loopback(host: str) -> bool:
+    if host in {"localhost", ""}:
+        return host == "localhost"
+    try:
+        return ipaddress.ip_address(host.strip("[]")).is_loopback
+    except ValueError:
+        return False
+
+
+@dataclass(frozen=True)
+class Settings:
+    printer_host: str = ""
+    serial: str = field(default="", repr=False)
+    check_code: str = field(default="", repr=False)
+    mock: bool = False
+    bind: str = "127.0.0.1"
+    port: int = 8787
+    password: str | None = field(default=None, repr=False)
+    read_only: bool = False
+    poll_seconds: float = 5.0
+    max_nozzle: int = 280
+    max_bed: int = 110
+    min_speed: int = 50
+    max_speed: int = 150
+    allowed_hosts: tuple[str, ...] = ()
+    session_secret: str = field(default_factory=lambda: secrets.token_hex(32), repr=False)
+    session_ttl: int = 12 * 3600
+
+    @property
+    def auth_required(self) -> bool:
+        return self.password is not None
+
+    @classmethod
+    def from_env(cls, env: Mapping[str, str] | None = None) -> "Settings":
+        e = os.environ if env is None else env
+        s = cls(
+            printer_host=e.get("FF_HOST", "").strip(),
+            serial=e.get("FF_SERIAL", "").strip(),
+            check_code=e.get("FF_CHECK_CODE", "").strip(),
+            mock=_flag(e.get("FF_MOCK")),
+            bind=e.get("FF_BIND", "127.0.0.1").strip(),
+            port=int(e.get("FF_PORT", "8787")),
+            password=e.get("FF_DASH_PASSWORD") or None,
+            read_only=_flag(e.get("FF_READ_ONLY")),
+            poll_seconds=max(2.0, float(e.get("FF_POLL_SECONDS", "5"))),
+            max_nozzle=int(e.get("FF_MAX_NOZZLE", "280")),
+            max_bed=int(e.get("FF_MAX_BED", "110")),
+            allowed_hosts=tuple(
+                h.strip().lower() for h in e.get("FF_ALLOWED_HOSTS", "").split(",") if h.strip()
+            ),
+            session_secret=e.get("FF_SESSION_SECRET") or secrets.token_hex(32),
+        )
+        s.validate(insecure_ok=_flag(e.get("FF_INSECURE_ALLOW_NO_AUTH")))
+        return s
+
+    def validate(self, insecure_ok: bool = False) -> None:
+        if not self.mock:
+            missing = [
+                n
+                for n, v in (
+                    ("FF_HOST", self.printer_host),
+                    ("FF_SERIAL", self.serial),
+                    ("FF_CHECK_CODE", self.check_code),
+                )
+                if not v
+            ]
+            if missing:
+                raise ConfigError("Missing required settings: " + ", ".join(missing))
+        if not is_loopback(self.bind) and not self.auth_required and not insecure_ok:
+            raise ConfigError(
+                f"Refusing to listen on {self.bind} without a password. Set FF_DASH_PASSWORD "
+                "(recommended), bind to 127.0.0.1, or set FF_INSECURE_ALLOW_NO_AUTH=1."
+            )
+        if self.auth_required and len(self.password or "") < 8:
+            raise ConfigError("FF_DASH_PASSWORD must be at least 8 characters.")

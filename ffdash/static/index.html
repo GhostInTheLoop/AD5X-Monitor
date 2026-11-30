@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Printer Dashboard</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="title">
+      <h1 id="printer-name">Printer</h1>
+      <span id="printer-meta" class="muted"></span>
+    </div>
+    <div class="top-right">
+      <span id="conn" class="pill pill-off">connecting</span>
+      <button id="logout" class="btn btn-ghost" hidden>Log out</button>
+    </div>
+  </header>
+
+  <div id="banner" class="banner" hidden></div>
+
+  <main id="app" hidden>
+    <section class="card job" aria-labelledby="h-job">
+      <div class="job-head">
+        <h2 id="h-job">Job</h2>
+        <span id="state" class="pill">unknown</span>
+      </div>
+      <div class="job-body">
+        <img id="job-thumb" class="thumb" alt="" hidden>
+        <div class="job-info">
+          <div id="job-file" class="file">No active job</div>
+          <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" id="bar"><div id="bar-fill" class="bar-fill"></div></div>
+          <div class="stats">
+            <div><span class="k">Progress</span><span id="s-progress" class="v">–</span></div>
+            <div><span class="k">Layer</span><span id="s-layer" class="v">–</span></div>
+            <div><span class="k">Elapsed</span><span id="s-elapsed" class="v">–</span></div>
+            <div><span class="k">Remaining</span><span id="s-remaining" class="v">–</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="actions" id="job-actions">
+        <button class="btn" id="b-pause">Pause</button>
+        <button class="btn" id="b-resume">Resume</button>
+        <button class="btn btn-danger" id="b-cancel">Cancel print</button>
+        <button class="btn" id="b-clear">Clear platform</button>
+      </div>
+      <div id="error-line" class="error-line" hidden></div>
+    </section>
+
+    <section class="card temps" aria-labelledby="h-temps">
+      <h2 id="h-temps">Temperatures</h2>
+      <div class="temp-grid">
+        <div class="temp"><span class="k">Nozzle</span><span class="big" id="t-nozzle">–</span><span class="muted" id="t-nozzle-t"></span></div>
+        <div class="temp"><span class="k">Bed</span><span class="big" id="t-bed">–</span><span class="muted" id="t-bed-t"></span></div>
+        <div class="temp" id="t-chamber-wrap" hidden><span class="k">Chamber</span><span class="big" id="t-chamber">–</span><span class="muted" id="t-chamber-t"></span></div>
+      </div>
+      <canvas id="chart" width="640" height="180" aria-label="Temperature history"></canvas>
+      <div class="legend"><span class="dot c-nozzle"></span>Nozzle <span class="dot c-bed"></span>Bed <span class="dot c-chamber"></span>Chamber <span class="muted">dashed = target</span></div>
+      <form id="temp-form" class="inline-form control-only">
+        <label>Set <select id="temp-target"><option value="nozzle">nozzle</option><option value="bed">bed</option></select></label>
+        <input id="temp-value" type="number" min="0" step="1" inputmode="numeric" aria-label="Target temperature">
+        <span class="muted">°C</span>
+        <button class="btn" type="submit">Apply</button>
+        <button class="btn btn-ghost" type="button" id="temp-off">Heater off</button>
+      </form>
+    </section>
+
+    <section class="card" aria-labelledby="h-fil" id="card-fil">
+      <h2 id="h-fil">Filament</h2>
+      <div id="slots" class="slots"></div>
+      <div class="muted" id="fil-line"></div>
+    </section>
+
+    <section class="card" aria-labelledby="h-ctl">
+      <h2 id="h-ctl">Printer</h2>
+      <dl class="kv" id="kv"></dl>
+      <div class="control-only ctl">
+        <label class="switch"><input type="checkbox" id="led"><span>LED light</span></label>
+        <label class="slider">Speed <input type="range" id="speed" step="5"><output id="speed-out"></output></label>
+      </div>
+    </section>
+
+    <section class="card wide" id="card-cam" aria-labelledby="h-cam" hidden>
+      <h2 id="h-cam">Camera</h2>
+      <img id="cam" class="cam" alt="Live camera">
+    </section>
+
+    <section class="card wide" aria-labelledby="h-files">
+      <div class="job-head"><h2 id="h-files">Files</h2><button class="btn btn-ghost" id="files-refresh">Refresh</button></div>
+      <ul id="files" class="files"></ul>
+    </section>
+  </main>
+
+  <dialog id="login-dlg">
+    <form method="dialog" id="login-form">
+      <h2>Sign in</h2>
+      <label>Password <input type="password" id="login-pw" autocomplete="current-password" required></label>
+      <div id="login-err" class="error-line" hidden></div>
+      <div class="dlg-actions"><button class="btn btn-primary" type="submit">Sign in</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="confirm-dlg">
+    <form method="dialog" id="confirm-form">
+      <h2 id="confirm-title"></h2>
+      <div id="confirm-body"></div>
+      <div class="dlg-actions">
+        <button class="btn" value="cancel" id="confirm-no" type="button">Back</button>
+        <button class="btn btn-primary" id="confirm-yes" type="submit">Confirm</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  <script src="app.js"></script>
+</body>
+</html>
