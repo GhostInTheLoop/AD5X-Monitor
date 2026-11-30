@@ -212,3 +212,89 @@ def test_network_typo_is_forgiven_or_explained():
     assert str(parse_network("192.168.3.0/24.")) == "192.168.3.0/24"   # trailing full stop from a sentence
     with pytest.raises(ValueError, match="Use a form like"):
         parse_network("192.168.3")
+
+
+# ---------------------------------------------------------------- connection log lines
+
+
+def _backend():
+    return RealBackend(Settings(check_code="12345678", printer_host="192.168.1.50", serial="SNX"))
+
+
+def test_connection_transitions_are_logged_once(caplog):
+    import logging
+
+    caplog.set_level(logging.INFO, logger="ffdash.backend")
+    b = _backend()
+    st = {"model": "AD5X", "name": "Shop", "firmware": "3.1.8"}
+    b._on_failure("refused"); b._on_failure("refused"); b._on_failure("refused")
+    b._on_success(st); b._on_success(st); b._on_success(st)
+    b._on_failure("timeout"); b._on_failure("timeout")
+    b._on_success(st)
+    lines = [r.getMessage() for r in caplog.records]
+    assert lines == [
+        "Cannot connect to the printer: refused",
+        "Connected to the printer: AD5X 'Shop' (firmware 3.1.8)",
+        "Lost connection to the printer: timeout",
+        "Reconnected to the printer: AD5X 'Shop' (firmware 3.1.8)",
+    ]
+
+
+def test_long_outage_reminds_occasionally_not_constantly(caplog):
+    import logging
+
+    caplog.set_level(logging.INFO, logger="ffdash.backend")
+    b = _backend()
+    for _ in range(25):
+        b._on_failure("no route")
+    lines = [r.getMessage() for r in caplog.records]
+    assert lines[0] == "Cannot connect to the printer: no route"
+    assert len(lines) == 3 and "Still unable to connect to the printer (10 attempts)" in lines[1]
+
+
+def test_poll_loop_logs_and_never_leaks_secrets(monkeypatch, caplog):
+    """Drive the real poll loop with a fake client: connect, drop, recover."""
+    import logging
+    import flashforge
+    from flashforge.models import FFMachineInfo
+
+    caplog.set_level(logging.INFO, logger="ffdash.backend")
+    calls = {"n": 0}
+
+    class FakeInfo:
+        async def get(self):
+            calls["n"] += 1
+            if calls["n"] == 2:
+                raise RuntimeError("socket closed by SNX with code 12345678")  # a message that contains secrets
+            return FFMachineInfo(name="Shop", firmware_version="3.1.8", is_ad5x=True)
+
+    class FakeClient:
+        def __init__(self, host, serial, code):
+            self.info = FakeInfo()
+
+        async def initialize(self):
+            return True
+
+        def cache_details(self, info):
+            return True
+
+        async def detect_camera_stream(self):
+            return ""
+
+    monkeypatch.setattr(flashforge, "FlashForgeClient", FakeClient)
+    s = Settings(check_code="12345678", printer_host="192.168.1.50", serial="SNX", poll_seconds=0.05)
+
+    async def go():
+        b = RealBackend(s)
+        await b.start()
+        for _ in range(100):
+            await asyncio.sleep(0.1)
+            if any("Reconnected" in r.getMessage() for r in caplog.records):
+                break
+        await b.stop()
+
+    asyncio.run(asyncio.wait_for(go(), 30))
+    text = "\n".join(r.getMessage() for r in caplog.records)
+    assert "Connected to the printer: AD5X 'Shop' (firmware 3.1.8)" in text
+    assert "Lost connection to the printer" in text and "Reconnected to the printer" in text
+    assert "SNX" not in text and "12345678" not in text  # scrubbed from the failure message

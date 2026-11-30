@@ -1,5 +1,5 @@
 name: AD5X Monitor
-version: "0.2.2"
+version: "0.2.3"
 slug: ad5x_monitor
 description: Monitor and manage a FlashForge AD5X from the Home Assistant sidebar
 url: https://github.com/GhostInTheLoop/AD5X-Monitor

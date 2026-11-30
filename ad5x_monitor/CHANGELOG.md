@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.3
+- The log now says when the add-on connects to the printer (`Connected to the printer: AD5X 'name' (firmware ...)`),
+  when the connection is lost, and when it comes back. Repeated failures are logged once, with an occasional
+  reminder, instead of on every attempt.
+
 ## 0.2.2
 - Add an icon and logo for the add-on store.
 

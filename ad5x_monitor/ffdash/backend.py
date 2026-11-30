@@ -72,6 +72,10 @@ class RealBackend:
         self._history: deque[dict[str, Any]] = deque(maxlen=HISTORY_LEN)
         self._files_cache: list[dict[str, Any]] = []
         self._wake = asyncio.Event()
+        self._link_up = False   # currently talking to the printer
+        self._was_up = False    # has ever talked to the printer
+        self._fails = 0
+        self._last_err = ""
 
     # -- lifecycle
     async def start(self) -> None:
@@ -122,6 +126,7 @@ class RealBackend:
                 self._status = self._sanitize(info)
                 self.camera_url = self._camera_url(info)
                 self._record(self._status)
+                self._on_success(self._status)
                 delay = 2.0
                 try:
                     await asyncio.wait_for(self._wake.wait(), timeout=self.s.poll_seconds)
@@ -132,13 +137,35 @@ class RealBackend:
                 raise
             except Exception as err:
                 msg = self._scrub(str(err)) or err.__class__.__name__
-                log.warning("poll failed: %s", msg)
+                self._on_failure(msg)
                 self._status = {**self._status, "connected": False, "error": msg}
                 await self._close_client()
                 if self._auto_host:
                     self.host = ""  # look for it again; the serial number keeps us on the right printer
                 await asyncio.sleep(delay)
                 delay = min(delay * 2, 30.0)
+
+    def _on_success(self, st: dict[str, Any]) -> None:
+        """Log connection transitions once, instead of every poll."""
+        if not self._link_up:
+            what = "Reconnected to" if self._was_up else "Connected to"
+            log.info("%s the printer: %s '%s' (firmware %s)", what, st.get("model") or "FlashForge", st.get("name", ""), st.get("firmware", "?"))
+        self._link_up = self._was_up = True
+        self._fails, self._last_err = 0, ""
+
+    def _on_failure(self, msg: str) -> None:
+        """Say what went wrong when it first happens, then only occasional reminders."""
+        self._fails += 1
+        if self._link_up:
+            log.warning("Lost connection to the printer: %s", msg)
+        elif msg != self._last_err:
+            log.warning("Cannot connect to the printer: %s", msg)
+        elif self._fails % 10 == 0:
+            log.info("Still unable to connect to the printer (%d attempts): %s", self._fails, msg)
+        else:
+            log.debug("Still unable to connect: %s", msg)
+        self._link_up = False
+        self._last_err = msg
 
     async def _resolve(self) -> None:
         """Find the printer's address (and serial number) when they were not configured."""

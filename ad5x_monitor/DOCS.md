@@ -47,3 +47,9 @@ network screens); discovery is only a convenience.
   The printer may allow only a limited number of simultaneous clients, so if the printer's own app or slicer
   preview stops connecting while the panel is open, close the panel or raise the poll interval.
 - Starting prints is not supported for Creator 5 series printers (monitoring works).
+
+## Reading the log
+A healthy start shows `Connected to the printer: AD5X 'name' (firmware ...)`. After that the log is quiet
+until something changes: `Lost connection to the printer: ...` and later `Reconnected to the printer: ...`.
+`Cannot connect to the printer: ...` at start-up gives the reason (for example a wrong check code or LAN Mode
+being off). Serial numbers and check codes are never written to the log.
