@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.1
+- **Fix: changing the print speed no longer resets the Z offset and fan speeds.** The printer's live-tuning
+  command always carries Z offset, speed and both fans together, and the library filled the ones we did not
+  mention with defaults (Z offset 0, fans 100%), so moving the speed slider during a print reset your Z offset
+  and fans. The current values of everything else are now sent along. If you used the speed slider on an
+  earlier version, check the Z offset and fan speeds on your printer.
+- The speed slider is disabled, and the server refuses it, when no print is running (the printer rejects it then).
+
 ## 0.3.0
 - **Print alerts:** optional "Alert webhook ID" posts started / paused / resumed / finished / cancelled / failed to
   a Home Assistant automation. No access to Home Assistant's API is needed.

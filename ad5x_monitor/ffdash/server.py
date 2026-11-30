@@ -323,6 +323,8 @@ def create_app(settings: Settings, backend: Backend | None = None) -> FastAPI:
         need_control(request, f"speed={body.percent}")
         if not settings.min_speed <= body.percent <= settings.max_speed:
             raise HTTPException(422, f"Speed must be {settings.min_speed}-{settings.max_speed}%")
+        if backend.status().get("state") != "printing":
+            raise HTTPException(409, "Speed can only be changed while printing")
         return await run(backend.set_speed(body.percent))
 
     @app.post("/api/temp")
