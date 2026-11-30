@@ -15,11 +15,13 @@ Data lives in one JSON file in the add-on's /data (or memory only when no data d
 """
 from __future__ import annotations
 
+import calendar
 import json
 import logging
 import os
 import re
 import secrets
+import shutil
 import tempfile
 import threading
 import time
@@ -34,6 +36,11 @@ log = logging.getLogger("ffdash.spools")
 MAX_SPOOLS = 300
 MAX_USAGE = 1000
 MAX_FILE_BYTES = 2 * 1024 * 1024
+BACKUP_DIR = "backups"
+BACKUP_EVERY = 10 * 60         # an ordinary change makes a backup at most this often
+BACKUPS_KEPT = 10              # the newest this many backups are kept
+_BACKUP_ID = re.compile(r"^\d{8}-\d{6}(?:-\d+)?$")
+_BACKUP_FILE = re.compile(r"^spools-(\d{8}-\d{6}(?:-\d+)?)\.json$")
 PLAN_WINDOW = 15 * 60          # a job started from the panel binds to its plan if it begins within this long
 _COLOR = re.compile(r"^#[0-9A-Fa-f]{6}$")
 _MATERIAL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 +._-]{0,15}$")
@@ -132,6 +139,8 @@ class SpoolStore:
         self._lock = threading.RLock()
         self.spools: dict[str, dict[str, Any]] = {}
         self.usage: list[dict[str, Any]] = []
+        self._clock = time.time
+        self.notice: str | None = None                 # e.g. "restored from a backup", shown once in the page
         self.plan: dict[str, Any] | None = None        # set when a print is started from the panel
         self.active: dict[str, Any] | None = None      # the plan of the print that is running
         if self.path:
@@ -144,17 +153,42 @@ class SpoolStore:
                 self._load()
 
     # ------------------------------------------------------------ persistence
+    def _read_valid(self, path: Path) -> dict[str, Any] | None:
+        """The parsed file, or None if it is missing, too large, not JSON or not shaped like a spool file."""
+        try:
+            if path.stat().st_size > MAX_FILE_BYTES:
+                return None
+            data = json.loads(path.read_text())
+        except (OSError, ValueError):
+            return None
+        return data if isinstance(data, dict) and isinstance(data.get("spools"), list) else None
+
     def _load(self) -> None:
         assert self.path
-        try:
-            if self.path.stat().st_size > MAX_FILE_BYTES:
-                raise ValueError("too large")
-            data = json.loads(self.path.read_text())
-        except FileNotFoundError:
+        data = self._read_valid(self.path)
+        if data is None:
+            existed = self.path.exists()
+            found = self._newest_valid_backup()
+            if existed:                                          # keep the damaged file for inspection instead of overwriting it
+                try:
+                    os.replace(self.path, self.path.with_name(self.path.name + ".corrupt"))
+                except OSError:
+                    pass
+            if found is None:
+                if existed:
+                    log.warning("The spool file was unreadable and there is no backup; starting with an empty list")
+                return
+            data, name = found
+            when = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(self._name_time(name)))
+            self.notice = f"The spool list could not be read, so it was restored from the backup made {when}. Recent changes may be missing."
+            log.warning("The spool file was %s; restored from the backup made %s", "unreadable" if existed else "missing", when)
+            self._ingest(data)
+            self._save()
             return
-        except (OSError, ValueError):
-            log.warning("Ignoring an unreadable spool file")
-            return
+        self._ingest(data)
+
+    def _ingest(self, data: dict[str, Any]) -> None:
+        self.spools.clear()
         for raw in (data.get("spools") or [])[:MAX_SPOOLS]:
             try:
                 sid = raw["id"]
@@ -178,9 +212,90 @@ class SpoolStore:
         active = data.get("active")
         self.active = active if isinstance(active, dict) and isinstance(active.get("tools"), list) else None
 
-    def _save(self) -> None:
+    # ------------------------------------------------------------ backups
+    @property
+    def _backup_folder(self) -> Path | None:
+        return self.path.parent / BACKUP_DIR if self.path else None
+
+    @staticmethod
+    def _name_time(backup_id: str) -> float:
+        return float(calendar.timegm(time.strptime(backup_id[:15], "%Y%m%d-%H%M%S")))
+
+    def _backup_files(self) -> list[tuple[str, Path]]:
+        """(id, path) of every backup, newest first."""
+        folder = self._backup_folder
+        if folder is None or not folder.is_dir():
+            return []
+        found = [(m.group(1), p) for p in folder.iterdir() if (m := _BACKUP_FILE.match(p.name))]
+        return sorted(found, key=lambda x: x[0], reverse=True)
+
+    def _newest_valid_backup(self) -> tuple[dict[str, Any], str] | None:
+        for bid, path in self._backup_files():
+            data = self._read_valid(path)
+            if data is not None:
+                return data, bid
+        return None
+
+    def _backup(self, force: bool = False) -> None:
+        """Copy the current file aside before it is overwritten. Never copies a damaged file."""
+        folder = self._backup_folder
+        if folder is None or self.path is None or not self.path.exists():
+            return
+        now = self._clock()
+        existing = self._backup_files()
+        if not force and existing and now - self._name_time(existing[0][0]) < BACKUP_EVERY:
+            return
+        if self._read_valid(self.path) is None:
+            return
+        folder.mkdir(mode=0o700, exist_ok=True)
+        base = time.strftime("%Y%m%d-%H%M%S", time.gmtime(now))
+        bid, n = base, 0
+        while (folder / f"spools-{bid}.json").exists():
+            n += 1
+            bid = f"{base}-{n}"
+        fd, tmp = tempfile.mkstemp(dir=folder, prefix=".backup-")
+        os.close(fd)
+        try:
+            shutil.copyfile(self.path, tmp)
+            os.chmod(tmp, 0o600)
+            os.replace(tmp, folder / f"spools-{bid}.json")
+        finally:
+            if os.path.exists(tmp):
+                os.unlink(tmp)
+        for _, old in self._backup_files()[BACKUPS_KEPT:]:
+            old.unlink(missing_ok=True)
+
+    def backups(self) -> list[dict[str, Any]]:
+        out = []
+        for bid, path in self._backup_files():
+            data = self._read_valid(path)
+            if data is not None:
+                out.append({"id": bid, "t": int(self._name_time(bid)), "spools": len(data["spools"])})
+        return out
+
+    def restore(self, backup_id: str) -> int:
+        """Replace the spool list with a backup. The current list is backed up first, so this can be undone."""
+        if not isinstance(backup_id, str) or not _BACKUP_ID.match(backup_id) or self._backup_folder is None:
+            raise SpoolError("No such backup", 404)
+        data = self._read_valid(self._backup_folder / f"spools-{backup_id}.json")
+        if data is None:
+            raise SpoolError("No such backup", 404)
+        with self._lock:
+            self._backup(force=True)
+            self.plan = None
+            self._ingest(data)
+            self.active = None
+            self.notice = None
+            self._save()
+            return len(self.spools)
+
+    def _save(self, force_backup: bool = False) -> None:
         if not self.path:
             return
+        try:
+            self._backup(force_backup)
+        except Exception as err:                                     # a backup problem must never stop the real save
+            log.warning("Could not make a backup of the spools: %s", err.__class__.__name__)
         payload = json.dumps({"v": 1, "spools": list(self.spools.values()), "usage": self.usage[-MAX_USAGE:], "active": self.active})
         try:
             fd, tmp = tempfile.mkstemp(dir=self.path.parent, prefix="spools.json.")
@@ -196,7 +311,8 @@ class SpoolStore:
     def view(self) -> dict[str, Any]:
         with self._lock:
             spools = sorted(self.spools.values(), key=lambda s: (s["archived"], s["created"], s["id"]))
-            return {"spools": [dict(s) for s in spools], "usage": list(reversed(self.usage[-50:])), "low_g": self.low_g}
+            return {"spools": [dict(s) for s in spools], "usage": list(reversed(self.usage[-50:])), "low_g": self.low_g,
+                    "notice": self.notice}
 
     def get(self, sid: str) -> dict[str, Any]:
         spool = self.spools.get(sid) if isinstance(sid, str) and _ID.match(sid) else None
@@ -236,7 +352,7 @@ class SpoolStore:
         with self._lock:
             self.get(sid)
             del self.spools[sid]
-            self._save()
+            self._save(force_backup=True)
 
     def load_into(self, sid: str, slot: int | None) -> dict[str, Any]:
         """Say which spool is in a slot (or take it out). A slot holds one spool; an archived spool cannot be loaded."""
@@ -273,6 +389,10 @@ class SpoolStore:
             cleaned.append(clean_fields({k: raw[k] for k in FIELDS if k in raw}, partial=False))
         with self._lock:
             if replace:
+                try:
+                    self._backup(force=True)
+                except Exception as err:
+                    log.warning("Could not make a backup of the spools: %s", err.__class__.__name__)
                 self.spools.clear()
             if len(self.spools) + len(cleaned) > MAX_SPOOLS:
                 raise SpoolError("Too many spools", 409)

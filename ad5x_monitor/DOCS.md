@@ -73,6 +73,19 @@ The **Spools** card is a small built-in filament inventory, so you do not need a
 - When a spool drops to the **Low spool alert** weight (default 50 g, 0 turns it off) a `spool_low` alert is sent
   once (see Print alerts); it can warn again after you correct the weight.
 
+**Backups.** The add-on keeps rolling copies of the spool list so a bad moment never costs you all of it:
+- Before the list is overwritten it saves a copy of the previous version, at most every 10 minutes, and **always**
+  before something destructive (deleting a spool, importing over the list, or restoring). The newest 10 copies are kept
+  in `/data/ffdash/backups`. A damaged file is never copied over a good backup.
+- If the spool file is ever damaged or missing, the add-on restores the newest good backup by itself, says so in a
+  notice on the Spools card and in the log, and keeps the damaged file as `spools.json.corrupt`. Anything changed since
+  that backup may be missing.
+- To go back by hand, click **Backups…**, choose a copy (shown with its date and how many spools it holds) and
+  **Restore selected**. Your current list is backed up first, so a restore can itself be undone.
+- Backups cover the spool list only (not print history or drawings) and live in the same storage as the spools, so they
+  protect against mistakes and damaged files but not against uninstalling the add-on. Use **Export**, or a Home
+  Assistant backup that includes the add-on, for that.
+
 The inventory is stored in the add-on's own persistent storage (`/data/ffdash`, readable only by the add-on) and is removed if you
 uninstall the add-on. It tracks one printer and does not have a filament database, labels or an API.
 

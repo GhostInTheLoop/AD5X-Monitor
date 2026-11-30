@@ -109,12 +109,13 @@
       <div class="job-head"><h2 id="h-spools">Spools</h2>
         <div class="head-actions"><button class="btn control-only" id="spool-add" type="button">Add spool</button></div>
       </div>
+      <div id="spool-notice" class="banner" role="status" hidden></div>
       <div id="spool-summary" class="muted"></div>
       <ul id="spools" class="files spool-list"></ul>
       <details id="spool-usage-box" hidden><summary class="muted">Recent usage</summary><ul id="usage-list" class="usage-list"></ul></details>
       <div class="spool-foot muted">
         <a id="spool-export" href="api/spools/export" download="spools.json">Export</a>
-        <span class="control-only"> · <button class="linklike" id="spool-import" type="button">Import…</button></span>
+        <span class="control-only"> · <button class="linklike" id="spool-import" type="button">Import…</button> · <button class="linklike" id="spool-backups" type="button">Backups…</button></span>
         <input type="file" id="spool-import-file" accept=".json,application/json" hidden>
         <span id="spool-memory-note" class="short" hidden> · Not saved: no data folder is set, so spools are lost when the app stops.</span>
         <span> · Usage is an estimate from the slicer's grams (or the printer's estimate); correct a spool's weight any time.</span>

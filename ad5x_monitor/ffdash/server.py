@@ -436,6 +436,18 @@ def create_app(settings: Settings, backend: Backend | None = None) -> FastAPI:
         return Response(json.dumps(backend.spools.export(), indent=1), media_type="application/json",
                         headers={"Content-Disposition": 'attachment; filename="spools.json"'})
 
+    @app.get("/api/spools/backups")
+    async def spool_backups():
+        return {"backups": backend.spools.backups()}
+
+    @app.post("/api/spools/restore")
+    async def restore_spools(request: Request):
+        need_control(request, "restore-spools")
+        data = await capped_json(request, 1024)
+        if data.get("confirm") is not True:
+            raise HTTPException(400, "Restoring requires confirm=true")
+        return {"restored": spool_call(backend.spools.restore, data.get("id"))}
+
     @app.post("/api/spools/import")
     async def import_spools(request: Request):
         need_control(request, "import-spools")
