@@ -229,3 +229,14 @@ def test_frontend_uses_relative_urls_only():
     assert not re.findall(r"""["'`]/api/""", js), "absolute /api URLs break under ingress"
     html = (Path(__file__).parent.parent / "ad5x_monitor/ffdash/static/index.html").read_text()
     assert not re.findall(r"""(?:src|href)=["']/""", html)
+
+
+def test_only_ingress_mode_may_be_framed_and_only_by_same_origin():
+    ing, _ = ingress_client()
+    with ing:
+        csp = ing.get("/").headers["content-security-policy"]
+        assert "frame-ancestors 'self'" in csp and "frame-ancestors 'none'" not in csp
+        assert "script-src 'self'" in csp and "default-src 'none'" in csp  # everything else stays strict
+    c, _, _ = client()
+    with c:
+        assert "frame-ancestors 'none'" in c.get("/").headers["content-security-policy"]

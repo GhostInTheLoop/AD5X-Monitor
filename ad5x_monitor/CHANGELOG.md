@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.4
+- Fix the sidebar panel showing a blank grey page. Home Assistant displays the add-on inside a frame, and the
+  page's security policy forbade all framing. It now allows framing by Home Assistant's own origin only.
+
 ## 0.2.3
 - The log now says when the add-on connects to the printer (`Connected to the printer: AD5X 'name' (firmware ...)`),
   when the connection is lost, and when it comes back. Repeated failures are logged once, with an occasional
