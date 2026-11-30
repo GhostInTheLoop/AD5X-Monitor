@@ -22,6 +22,7 @@ options:
   printer_host: ""
   serial_number: ""
   scan_network: ""
+  webhook_id: ""
   read_only: false
   poll_seconds: 5
   max_nozzle: 280
@@ -31,6 +32,7 @@ schema:
   printer_host: str?
   serial_number: str?
   scan_network: str?
+  webhook_id: password?
   read_only: bool
   poll_seconds: int(2,60)
   max_nozzle: int(150,350)

@@ -33,6 +33,37 @@ If more than one printer answers, set the IP address or serial number to choose.
 is to enter the printer's IP address and serial number yourself** (both are on the printer's LAN Mode and
 network screens); discovery is only a convenience.
 
+## Print alerts
+The add-on can tell Home Assistant when a print **starts, pauses, resumes, finishes, is cancelled or fails**.
+It does this with a Home Assistant *webhook*: it posts one small JSON message to a URL you choose, so it needs
+no access to Home Assistant's API.
+
+1. Create an automation with a **Webhook** trigger and copy its webhook ID (use a long random one; it acts
+   like a password).
+2. Paste that ID into **Alert webhook ID** in the add-on options and restart the add-on.
+3. Example automation:
+
+```yaml
+alias: AD5X print finished
+triggers:
+  - trigger: webhook
+    webhook_id: "paste-your-id-here"
+    allowed_methods: [POST]
+    local_only: true
+conditions:
+  - condition: template
+    value_template: "{{ trigger.json.event in ['finished', 'failed'] }}"
+actions:
+  - action: notify.notify
+    data:
+      title: "{{ trigger.json.printer }}: {{ trigger.json.event }}"
+      message: "{{ trigger.json.file }} ({{ trigger.json.progress | round(0) }}%)"
+```
+
+The message contains `event`, `state`, `printer`, `file`, `progress`, `layer`, `total_layers`, `elapsed_s`,
+`time`, and `error_code` for failures. A print that is already running when the add-on starts is not announced,
+only its end. Delivery is tried twice and failures are logged without the URL.
+
 ## Security
 - The panel is served only through Home Assistant ingress. No port is published, and the add-on
   accepts connections only from Home Assistant's ingress proxy, so other add-ons cannot reach it.

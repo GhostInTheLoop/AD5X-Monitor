@@ -17,6 +17,7 @@ from typing import Any, Protocol
 from urllib.parse import urlparse
 
 from .config import Settings
+from .events import JobEvents, Notifier
 
 log = logging.getLogger("ffdash.backend")
 
@@ -72,6 +73,8 @@ class RealBackend:
         self._history: deque[dict[str, Any]] = deque(maxlen=HISTORY_LEN)
         self._files_cache: list[dict[str, Any]] = []
         self._wake = asyncio.Event()
+        self._events = JobEvents()
+        self._notifier = Notifier(settings.webhook_url)
         self._link_up = False   # currently talking to the printer
         self._was_up = False    # has ever talked to the printer
         self._fails = 0
@@ -127,6 +130,7 @@ class RealBackend:
                 self.camera_url = self._camera_url(info)
                 self._record(self._status)
                 self._on_success(self._status)
+                self._emit(self._status)
                 delay = 2.0
                 try:
                     await asyncio.wait_for(self._wake.wait(), timeout=self.s.poll_seconds)
@@ -144,6 +148,11 @@ class RealBackend:
                     self.host = ""  # look for it again; the serial number keeps us on the right printer
                 await asyncio.sleep(delay)
                 delay = min(delay * 2, 30.0)
+
+    def _emit(self, st: dict[str, Any]) -> None:
+        for ev in self._events.feed(st):
+            if self._notifier.enabled:
+                asyncio.create_task(self._notifier.send(ev))
 
     def _on_success(self, st: dict[str, Any]) -> None:
         """Log connection transitions once, instead of every poll."""
@@ -442,6 +451,8 @@ class MockBackend:
         self.speed = 100
         self.total_layers = 240
         self.calls: list[tuple] = []
+        self._events = JobEvents()
+        self._notifier = Notifier(settings.webhook_url)
         self.slots = [
             {"id": 1, "name": "PLA", "color": "#e5483d", "has_filament": True},
             {"id": 2, "name": "PLA", "color": "#2f7de1", "has_filament": True},
@@ -467,6 +478,9 @@ class MockBackend:
         while True:
             self._step(self.s.poll_seconds)
             st = self.status()
+            for ev in self._events.feed(st):
+                if self._notifier.enabled:
+                    asyncio.create_task(self._notifier.send(ev))
             t = st["temps"]
             self._history.append(
                 {"t": int(time.time()), "nozzle": t["nozzle"]["current"], "nozzle_target": t["nozzle"]["target"],

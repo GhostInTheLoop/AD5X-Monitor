@@ -52,6 +52,8 @@ class Settings:
     ingress_peer: str = "172.30.32.2"
     # Optional private network to sweep for the printer, e.g. 192.168.1.0/24.
     scan_network: str = ""
+    # Optional webhook that receives print alerts (started, paused, finished, ...).
+    webhook_url: str = ""
 
     @property
     def auth_required(self) -> bool:
@@ -79,6 +81,7 @@ class Settings:
             ingress=_flag(e.get("FF_INGRESS")),
             ingress_peer=e.get("FF_INGRESS_PEER", "172.30.32.2").strip(),
             scan_network=e.get("FF_SCAN_NETWORK", "").strip(),
+            webhook_url=e.get("FF_WEBHOOK_URL", "").strip(),
         )
         s.validate(insecure_ok=_flag(e.get("FF_INSECURE_ALLOW_NO_AUTH")))
         return s
@@ -94,6 +97,12 @@ class Settings:
                 parse_network(self.scan_network)
             except ValueError as err:
                 raise ConfigError(str(err)) from err
+        from .events import validate_webhook_url
+
+        try:
+            validate_webhook_url(self.webhook_url)
+        except ValueError as err:
+            raise ConfigError(str(err)) from err
         if not is_loopback(self.bind) and not self.auth_required and not self.ingress and not insecure_ok:
             raise ConfigError(
                 f"Refusing to listen on {self.bind} without a password. Set FF_DASH_PASSWORD "

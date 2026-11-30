@@ -11,6 +11,9 @@ configuration:
   scan_network:
     name: Network to scan (optional)
     description: Private network to search when the IP is empty, for example 192.168.1.0/24.
+  webhook_id:
+    name: Alert webhook ID (optional)
+    description: Webhook ID of a Home Assistant automation. When set, print alerts (started, paused, resumed, finished, cancelled, failed) are posted to it.
   read_only:
     name: Read-only
     description: Turn off every control (pause, cancel, temperatures, start print) and only monitor.
