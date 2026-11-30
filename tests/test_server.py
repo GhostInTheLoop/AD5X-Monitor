@@ -170,3 +170,60 @@ def test_camera_url_only_points_at_printer():
     assert rb._camera_url(I()) == I.camera_stream_url
     I.camera_stream_url = ""
     assert rb._camera_url(I()) == ""
+
+
+# ---------------------------------------------------------------- Home Assistant add-on (ingress)
+
+
+def ingress_client(peer="testclient"):
+    s = Settings(mock=True, poll_seconds=60, ingress=True, ingress_peer=peer, bind="0.0.0.0")
+    s.validate()  # must not demand a password in ingress mode
+    return TestClient(create_app(s, MockBackend(s)), base_url="http://172.30.33.5:8787"), s
+
+
+def test_ingress_rejects_any_peer_but_ha_proxy():
+    c, _ = ingress_client(peer="172.30.32.2")  # the test client is not that address
+    with c:
+        assert c.get("/api/status").status_code == 403
+        assert c.post("/api/job/pause", headers=H).status_code == 403
+        assert c.get("/").status_code == 403
+
+
+def test_ingress_accepts_proxy_and_checks_origin_against_forwarded_host():
+    c, _ = ingress_client()
+    with c:
+        assert c.get("/api/status").status_code == 200
+        ha = {**H, "Origin": "http://homeassistant.local:8123", "X-Forwarded-Host": "homeassistant.local:8123"}
+        assert c.post("/api/led", json={"on": False}, headers=ha).status_code == 200
+        evil = {**H, "Origin": "http://evil.example", "X-Forwarded-Host": "homeassistant.local:8123"}
+        assert c.post("/api/led", json={"on": False}, headers=evil).status_code == 403
+        assert c.post("/api/led", json={"on": False}, headers={"Origin": "http://homeassistant.local:8123"}).status_code == 403
+
+
+def test_non_ingress_ignores_forwarded_host():
+    c, _, _ = client()
+    with c:
+        spoof = {**H, "Origin": "http://evil.example", "X-Forwarded-Host": "evil.example"}
+        assert c.post("/api/led", json={"on": False}, headers=spoof).status_code == 403
+
+
+def test_addon_options_map_to_settings(tmp_path):
+    import run
+
+    env = run.env_from_options({"printer_host": " 192.168.1.50 ", "serial_number": "SN1", "check_code": "12345678",
+                                "read_only": True, "poll_seconds": 7, "max_nozzle": 260, "max_bed": 100})
+    s = Settings.from_env(env)
+    assert (s.printer_host, s.serial, s.check_code, s.read_only, s.poll_seconds) == ("192.168.1.50", "SN1", "12345678", True, 7)
+    assert s.ingress and s.bind == "0.0.0.0" and s.max_nozzle == 260 and s.password is None
+    with pytest.raises(ConfigError):  # incomplete options give a clear startup error
+        Settings.from_env(run.env_from_options({"printer_host": "", "serial_number": "", "check_code": ""}))
+
+
+def test_frontend_uses_relative_urls_only():
+    import re
+    from pathlib import Path
+
+    js = (Path(__file__).parent.parent / "ad5x_monitor/ffdash/static/app.js").read_text()
+    assert not re.findall(r"""["'`]/api/""", js), "absolute /api URLs break under ingress"
+    html = (Path(__file__).parent.parent / "ad5x_monitor/ffdash/static/index.html").read_text()
+    assert not re.findall(r"""(?:src|href)=["']/""", html)
