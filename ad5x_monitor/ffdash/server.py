@@ -117,6 +117,10 @@ def create_app(settings: Settings, backend: Backend | None = None) -> FastAPI:
 
     app = FastAPI(title="FlashForge Dashboard", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 
+    # Home Assistant shows an ingress add-on inside an iframe of its own origin, so that (and only that) is
+    # allowed to frame us; standalone, nothing may.
+    csp = CSP.replace("frame-ancestors 'none'", "frame-ancestors 'self'") if settings.ingress else CSP
+
     host_checked = (is_loopback(settings.bind) or bool(settings.allowed_hosts)) and not settings.ingress
     allowed_hosts = {"localhost", "127.0.0.1", "::1", settings.bind.lower(), *settings.allowed_hosts}
 
@@ -156,7 +160,7 @@ def create_app(settings: Settings, backend: Backend | None = None) -> FastAPI:
             ):
                 return JSONResponse({"detail": "Login required"}, status_code=401)
         response = await call_next(request)
-        response.headers["Content-Security-Policy"] = CSP
+        response.headers["Content-Security-Policy"] = csp
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["Cache-Control"] = "no-store"
