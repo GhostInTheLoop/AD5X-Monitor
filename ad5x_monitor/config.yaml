@@ -1,5 +1,5 @@
 name: AD5X Monitor
-version: "0.2.5"
+version: "0.3.0"
 slug: ad5x_monitor
 description: Monitor and manage a FlashForge AD5X from the Home Assistant sidebar
 url: https://github.com/GhostInTheLoop/AD5X-Monitor
@@ -13,6 +13,8 @@ boot: auto
 # Sidebar panel through Home Assistant ingress. No port is published to your network.
 ingress: true
 ingress_port: 8787
+# Let large file uploads stream through ingress instead of being buffered.
+ingress_stream: true
 panel_icon: mdi:printer-3d-nozzle
 panel_title: AD5X
 # The panel can cancel prints and heat the nozzle, so only HA administrators see it.
@@ -22,6 +24,7 @@ options:
   printer_host: ""
   serial_number: ""
   scan_network: ""
+  webhook_id: ""
   read_only: false
   poll_seconds: 5
   max_nozzle: 280
@@ -31,6 +34,7 @@ schema:
   printer_host: str?
   serial_number: str?
   scan_network: str?
+  webhook_id: password?
   read_only: bool
   poll_seconds: int(2,60)
   max_nozzle: int(150,350)

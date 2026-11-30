@@ -21,9 +21,11 @@ class ApiError extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
 
-async function api(path, body) {
+async function api(path, body, method) {
   const opts = { credentials: "same-origin" };
-  if (body !== undefined) {
+  if (method === "DELETE") {
+    opts.method = "DELETE"; opts.headers = { "X-FF-Request": "1" };
+  } else if (body !== undefined) {
     opts.method = "POST";
     opts.headers = { "Content-Type": "application/json", "X-FF-Request": "1" };
     opts.body = JSON.stringify(body);
@@ -161,11 +163,33 @@ function renderSlots(st) {
     for (const s of stn.slots) {
       const sw = h("span", { class: "swatch" + (s.has_filament ? "" : " empty"), title: s.color || "empty" });
       if (s.has_filament && SAFE_COLOR.test(s.color)) sw.style.background = s.color;
-      box.append(h("div", { class: "slot" + (s.id === stn.current_slot ? " active" : "") }, sw,
-        h("div", {}, h("div", { class: "v", text: `Slot ${s.id}` }), h("div", { class: "muted", text: s.has_filament ? (s.name || "filament") : "empty" }))));
+      const editable = !state.cfg.read_only;
+      const slotEl = h("div", { class: "slot" + (s.id === stn.current_slot ? " active" : "") + (editable ? " editable" : ""),
+        title: editable ? "Edit material and color" : null, role: editable ? "button" : null, tabindex: editable ? "0" : null }, sw,
+        h("div", {}, h("div", { class: "v", text: `Slot ${s.id}` }), h("div", { class: "muted", text: s.has_filament ? (s.name || "filament") : "empty" })));
+      if (editable) {
+        const open = () => editSlot(s);
+        slotEl.addEventListener("click", open);
+        slotEl.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } });
+      }
+      box.append(slotEl);
     }
   }
   $("fil-line").textContent = st.filament.type && st.filament.weight_g > 0 ? `Used so far (est.): ${st.filament.type} · ${st.filament.weight_g} g` : "";
+}
+
+const MATERIALS = ["PLA", "PLA-CF", "PLA Silk", "PETG", "PETG-CF", "ABS", "ASA", "TPU", "PVA", "HIPS", "PC", "PA", "PA-CF"];
+
+async function editSlot(s) {
+  const st = state.status;
+  if (st && ["heating", "calibrating", "printing", "paused", "pausing"].includes(st.state)) { toast("Slots cannot be edited during a print", true); return; }
+  const mat = h("input", { type: "text", id: "slot-mat", maxlength: "16", value: s.name || "PLA", list: "slot-mats", autocomplete: "off", "aria-label": "Material" });
+  const list = h("datalist", { id: "slot-mats" }, MATERIALS.map((m) => h("option", { value: m })));
+  const col = h("input", { type: "color", id: "slot-col", value: SAFE_COLOR.test(s.color) && s.color.length === 7 ? s.color : "#808080", "aria-label": "Color" });
+  const body = h("div", {}, h("p", { class: "muted", text: "Changes the label shown on the printer and used to match colors. It does not move any filament." }),
+    h("div", { class: "map" }, h("span", { text: "Material" }), mat, h("span", { text: "Color" }), col), list);
+  if (!(await confirmDialog(`Edit slot ${s.id}`, body, "Save"))) return;
+  await act(`api/slots/${s.id}`, { material: mat.value.trim(), color: col.value }, `Slot ${s.id} updated`);
 }
 
 function renderKv(st) {
@@ -261,6 +285,92 @@ async function loadFiles() {
       h("button", { class: "btn file-start", text: "Print…", onclick: () => startPrintFlow(f) })));
   }
 }
+
+// ------------------------------------------------------------ upload and print
+const IDLE = ["ready", "completed", "cancelled"];
+
+function putFile(file, onProgress) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("PUT", "api/uploads?name=" + encodeURIComponent(file.name));
+    xhr.setRequestHeader("X-FF-Request", "1");
+    xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(e.loaded / e.total); };
+    xhr.onerror = () => reject(new ApiError(0, "Upload failed (network error)"));
+    xhr.onload = () => {
+      let data = null; try { data = JSON.parse(xhr.responseText); } catch (_) { /* non-JSON */ }
+      if (xhr.status === 401) { showLogin(); return reject(new ApiError(401, "Login required")); }
+      if (xhr.status >= 200 && xhr.status < 300) return resolve(data);
+      reject(new ApiError(xhr.status, (data && typeof data.detail === "string" && data.detail) || `HTTP ${xhr.status}`));
+    };
+    xhr.send(file);
+  });
+}
+
+function pickSlot(tool, slots, used) {
+  // Best loaded slot for a colour: exact material+colour, then same material, then any; avoid slots already taken.
+  const eq = (a, b) => a && b && a.toUpperCase() === b.toUpperCase();
+  const free = slots.filter((s) => s.has_filament && !used.has(s.id));
+  const loaded = free.length ? free : slots.filter((s) => s.has_filament);
+  const pick = loaded.find((s) => eq(s.name, tool.material) && eq(s.color, tool.color))
+    || loaded.find((s) => eq(s.name, tool.material)) || loaded[0] || slots[0] || { id: 1 };
+  used.add(pick.id);
+  return pick.id;
+}
+
+async function uploadFlow(file) {
+  const st = state.status, lim = state.cfg.limits.upload_mb;
+  if (state.cfg.read_only) return toast("Dashboard is in read-only mode", true);
+  if (!st || !IDLE.includes(st.state)) return toast("Printer is busy", true);
+  if (st.caps.creator5) return toast("Uploading is not supported for this model", true);
+  if (!/\.(gcode|3mf|gx)$/i.test(file.name)) return toast("Only .gcode, .3mf and .gx files can be sent", true);
+  if (file.size > lim * 1024 * 1024) return toast(`File is larger than the ${lim} MB limit`, true);
+  const status = $("upload-status"); status.hidden = false; status.textContent = `Uploading ${file.name}… 0%`;
+  let info;
+  try { info = await putFile(file, (p) => { status.textContent = `Uploading ${file.name}… ${Math.round(p * 100)}%`; }); }
+  catch (e) { status.hidden = true; if (e.status !== 401) toast(e.message, true); return; }
+  status.hidden = true;
+
+  const slots = (st.station && st.station.slots) || [];
+  const body = h("div", {}, h("p", {}, h("strong", { text: info.name })));
+  const facts = [fmtBytes(info.size), info.estimated_time_s ? fmtDur(info.estimated_time_s) : null, info.weight_g ? `${Number(info.weight_g).toFixed(1)} g` : null, info.layers ? `${info.layers} layers` : null].filter(Boolean);
+  body.append(h("div", { class: "info-line muted", text: facts.join(" · ") }));
+  if (info.warnings && info.warnings.length) body.append(h("ul", { class: "warn-list" }, info.warnings.map((w) => h("li", { text: w }))));
+  const picks = [];
+  if (st.caps.ad5x) {
+    const tools = info.tools && info.tools.length ? info.tools : [{ tool_id: 0, color: "", material: "" }];
+    const grid = h("div", { class: "map" });
+    const taken = new Set();
+    for (const t of tools) {
+      const sel = h("select", { "aria-label": `Slot for color ${t.tool_id + 1}` });
+      const want = pickSlot(t, slots, taken);
+      for (const s of slots) sel.append(h("option", { value: String(s.id), text: `Slot ${s.id}: ${s.has_filament ? (s.name || "filament") + " " + s.color : "empty"}`, disabled: !s.has_filament, selected: s.id === want }));
+      picks.push([t.tool_id, sel]);
+      grid.append(h("span", { text: `Color ${t.tool_id + 1}${t.material ? " (" + t.material + ")" : ""}` }), sel);
+    }
+    body.append(h("p", { class: "muted", text: "Assign each color in the file to a loaded filament slot." }), grid);
+  }
+  const level = h("input", { type: "checkbox", checked: true });
+  const go = h("input", { type: "checkbox", checked: true });
+  body.append(h("label", { class: "switch" }, level, h("span", { text: "Level bed before printing" })),
+    h("label", { class: "switch" }, go, h("span", { text: "Start printing right after sending" })),
+    h("p", { class: "muted", text: "If printing starts, make sure the build plate is clear." }));
+  const sync = () => { $("confirm-yes").textContent = go.checked ? "Send and print" : "Send to printer"; };
+  go.addEventListener("change", sync);
+  const ok = await confirmDialog("Send to printer", body, go.checked ? "Send and print" : "Send to printer");
+  if (!ok) { api(`api/uploads/${info.id}`, undefined, "DELETE").catch(() => {}); return; }
+  const mapping = {}; for (const [tool, sel] of picks) mapping[tool] = parseInt(sel.value, 10);
+  status.hidden = false; status.textContent = "Sending to the printer…";
+  try { await api(`api/uploads/${info.id}/send`, { start: go.checked, leveling: level.checked, confirm: true, mapping }); toast(go.checked ? "Print started" : "File sent"); refreshSoon(); loadFiles(); }
+  catch (e) { if (e.status !== 401) toast(e.message, true); }
+  finally { status.hidden = true; }
+}
+
+const fmtBytes = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+
+$("upload-btn").addEventListener("click", () => $("upload-input").click());
+$("upload-input").addEventListener("change", (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) uploadFlow(f); });
+for (const ev of ["dragenter", "dragover"]) $("card-files").addEventListener(ev, (e) => { e.preventDefault(); e.currentTarget.classList.add("dropping"); });
+for (const ev of ["dragleave", "drop"]) $("card-files").addEventListener(ev, (e) => { e.preventDefault(); e.currentTarget.classList.remove("dropping"); if (ev === "drop" && e.dataTransfer.files[0]) uploadFlow(e.dataTransfer.files[0]); });
 
 async function startPrintFlow(f) {
   const st = state.status;

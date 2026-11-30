@@ -3,10 +3,25 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
 OPTIONS = Path(os.environ.get("FF_OPTIONS_FILE", "/data/options.json"))
+
+
+HA_WEBHOOK = "http://homeassistant:8123/api/webhook/"
+_WEBHOOK_ID = re.compile(r"^[A-Za-z0-9_-]{8,128}$")
+
+
+def webhook_url(opts: dict) -> str:
+    """Build the internal Home Assistant webhook URL from the configured webhook ID."""
+    wid = str(opts.get("webhook_id", "") or "").strip()
+    if not wid:
+        return ""
+    if not _WEBHOOK_ID.match(wid):
+        sys.exit("Invalid webhook ID: use 8-128 letters, digits, '-' or '_' (the ID from your automation's webhook trigger)")
+    return HA_WEBHOOK + wid
 
 
 def env_from_options(opts: dict) -> dict[str, str]:
@@ -15,6 +30,7 @@ def env_from_options(opts: dict) -> dict[str, str]:
         "FF_HOST": str(opts.get("printer_host", "")).strip(),
         "FF_SERIAL": str(opts.get("serial_number", "")).strip(),
         "FF_CHECK_CODE": str(opts.get("check_code", "")).strip(),
+        "FF_WEBHOOK_URL": webhook_url(opts),
         "FF_SCAN_NETWORK": str(opts.get("scan_network", "") or "").strip(),
         "FF_READ_ONLY": "1" if opts.get("read_only") else "0",
         "FF_POLL_SECONDS": str(opts.get("poll_seconds", 5)),

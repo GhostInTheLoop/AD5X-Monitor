@@ -268,3 +268,65 @@ def test_frontend_wording_and_chamber_legend():
     js, html = (root / "app.js").read_text(), (root / "index.html").read_text()
     assert "length_m" not in js and "Used so far (est.)" in js
     assert 'id="leg-chamber"' in html and '$("leg-chamber").hidden' in js
+
+
+# ---------------------------------------------------------------- slot editing
+
+
+def test_edit_slot_validates_and_updates():
+    c, b, _ = client()
+    with c:
+        b.state = "ready"
+        ok = c.post("/api/slots/4", json={"material": "PETG-CF", "color": "#12ab34"}, headers=H)
+        assert ok.status_code == 200 and ("slot", 4, "PETG-CF", "#12AB34") in b.calls  # color normalised to upper case
+        assert c.get("/api/status").json()["station"]["slots"][3]["name"] == "PETG-CF"
+        for body in ({"material": "", "color": "#112233"}, {"material": "PLA", "color": "red"}, {"material": "PLA", "color": "#12345"},
+                     {"material": "x" * 17, "color": "#112233"}, {"material": "PLA;rm", "color": "#112233"}, {"material": "PLA"}):
+            assert c.post("/api/slots/1", json=body, headers=H).status_code == 422, body
+        assert c.post("/api/slots/5", json={"material": "PLA", "color": "#112233"}, headers=H).status_code == 422
+        assert c.post("/api/slots/0", json={"material": "PLA", "color": "#112233"}, headers=H).status_code == 422
+
+
+def test_edit_slot_refused_during_print_and_in_read_only_mode():
+    c, b, _ = client()
+    with c:
+        assert b.state == "printing"
+        assert c.post("/api/slots/1", json={"material": "PLA", "color": "#112233"}, headers=H).status_code == 409
+        assert not any(call[0] == "slot" for call in b.calls)
+    c2, b2, _ = client(read_only=True)
+    with c2:
+        b2.state = "ready"
+        assert c2.post("/api/slots/1", json={"material": "PLA", "color": "#112233"}, headers=H).status_code == 403
+        assert b2.calls == []
+
+
+def test_edit_slot_needs_a_material_station():
+    c, b, _ = client()
+    with c:
+        b.state = "ready"
+        b.status = lambda orig=b.status: {**orig(), "station": None}
+        assert c.post("/api/slots/1", json={"material": "PLA", "color": "#112233"}, headers=H).status_code == 409
+
+
+def test_real_backend_passes_slot_edit_to_the_library_and_refuses_without_station():
+    import asyncio
+
+    from ffdash.backend import CommandError, RealBackend
+
+    seen = []
+
+    class Control:
+        async def configure_slot(self, slot, material, color):
+            seen.append((slot, material, color))
+            return True
+
+    class Client:
+        control = Control()
+
+    rb = RealBackend(Settings(check_code="12345678", printer_host="10.0.0.1", serial="SNX"))
+    rb._client = Client()
+    rb._status = {"station": {"slots": []}}
+    assert asyncio.run(rb.configure_slot(2, "PLA", "#AABBCC")) is True and seen == [(2, "PLA", "#AABBCC")]
+    rb._status = {"station": None}
+    with pytest.raises(CommandError):
+        asyncio.run(rb.configure_slot(2, "PLA", "#AABBCC"))

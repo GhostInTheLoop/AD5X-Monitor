@@ -33,6 +33,53 @@ If more than one printer answers, set the IP address or serial number to choose.
 is to enter the printer's IP address and serial number yourself** (both are on the printer's LAN Mode and
 network screens); discovery is only a convenience.
 
+## Upload and print
+Use **Upload…** in the **Files** card, or drop a file on it. Supported files: sliced `.3mf` (one plate),
+`.gcode` and `.gx`, up to 250 MB. The file is first held briefly in the add-on's temporary storage (removed after
+sending, when you cancel, after an hour, or when the add-on stops), and its details are shown. For a 3MF you
+see the print time, weight, layers and any slicer warnings, then assign each colour to a loaded filament slot
+(the best match is pre-selected). Nothing goes to the printer until you confirm, and you can send without
+starting the print.
+
+It is refused while a print is active, in read-only mode, and for Creator 5 series printers. Only file types
+and names that pass the checks are accepted (names are cleaned; paths are never used).
+
+## Editing filament slots
+Click a slot in the **Filament** card to change its material and color label (AD5X and other printers with a
+material station). This only changes the label shown on the printer and used to match colors; it never moves
+filament. It is refused while a print is active and in read-only mode.
+
+## Print alerts
+The add-on can tell Home Assistant when a print **starts, pauses, resumes, finishes, is cancelled or fails**.
+It does this with a Home Assistant *webhook*: it posts one small JSON message to a URL you choose, so it needs
+no access to Home Assistant's API.
+
+1. Create an automation with a **Webhook** trigger and copy its webhook ID (use a long random one; it acts
+   like a password).
+2. Paste that ID into **Alert webhook ID** in the add-on options and restart the add-on.
+3. Example automation:
+
+```yaml
+alias: AD5X print finished
+triggers:
+  - trigger: webhook
+    webhook_id: "paste-your-id-here"
+    allowed_methods: [POST]
+    local_only: true
+conditions:
+  - condition: template
+    value_template: "{{ trigger.json.event in ['finished', 'failed'] }}"
+actions:
+  - action: notify.notify
+    data:
+      title: "{{ trigger.json.printer }}: {{ trigger.json.event }}"
+      message: "{{ trigger.json.file }} ({{ trigger.json.progress | round(0) }}%)"
+```
+
+The message contains `event`, `state`, `printer`, `file`, `progress`, `layer`, `total_layers`, `elapsed_s`,
+`time`, and `error_code` for failures. A print that is already running when the add-on starts is not announced,
+only its end. Delivery is tried twice and failures are logged without the URL.
+
 ## Security
 - The panel is served only through Home Assistant ingress. No port is published, and the add-on
   accepts connections only from Home Assistant's ingress proxy, so other add-ons cannot reach it.
