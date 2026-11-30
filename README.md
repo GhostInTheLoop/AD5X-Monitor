@@ -1,4 +1,25 @@
-# FlashForge Dashboard
+# AD5X Monitor
+
+Two ways to run the same dashboard:
+
+1. **Home Assistant add-on** (recommended if you use HA): a sidebar panel, see below.
+2. **Standalone** web app: see [Run standalone](#run-standalone).
+
+## Home Assistant add-on
+
+1. In Home Assistant: **Settings -> Add-ons -> Add-on Store -> (three dots) -> Repositories**, and add
+   `https://github.com/GhostInTheLoop/AD5X-Monitor` (the repository must be public, or HA cannot read it).
+   To try a branch before it is merged, append it: `https://github.com/GhostInTheLoop/AD5X-Monitor#ha-addon`.
+2. Install **AD5X Monitor**, open its **Configuration** tab and fill in the printer IP, serial number and
+   check code (from the printer's LAN Mode screen), then start it.
+3. Open **AD5X** in the sidebar.
+
+The panel is served only through HA ingress (no network port is published), is visible to HA administrators
+only, and the add-on accepts connections only from HA's ingress proxy. See
+[`ad5x_monitor/DOCS.md`](ad5x_monitor/DOCS.md).
+
+## Run standalone
+
 
 A small self-hosted web UI for monitoring and managing a FlashForge AD5X (also AD5M / 5M Pro; Creator 5
 series is monitor-only) over your LAN. It talks to the printer's local HTTP API (port 8898) through the
@@ -12,7 +33,7 @@ station slots and colors, fans, free disk, lifetime stats, G-code thumbnails, li
 ## Run
 
 ```bash
-python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+cd ad5x_monitor && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 ```
 
 Enable **LAN Mode** on the printer (Settings -> Network) and note the serial number (with the `SN` prefix)
@@ -46,12 +67,13 @@ Prefer putting it behind a VPN or a reverse proxy with HTTPS. Do not expose it t
 | `FF_POLL_SECONDS` | `5` | printer poll interval (min 2) |
 | `FF_MAX_NOZZLE` / `FF_MAX_BED` | `280` / `110` | temperature caps; set these for your model |
 | `FF_SESSION_SECRET` | random | set to keep logins across restarts |
+| `FF_INGRESS` / `FF_INGRESS_PEER` | off / `172.30.32.2` | add-on mode: HA does the login; only that peer may connect |
 
 ## Security model
 
 - The serial number, check code, printer IP/MAC and cloud registration codes are **never sent to the browser**
   (status is a whitelist) and are scrubbed from error messages. Credentials come only from the environment.
-- Loopback-only by default; non-loopback bind requires a password. Login is rate limited, sessions are
+- Loopback-only by default; non-loopback bind requires a password (or ingress mode, which accepts only HA's proxy). Login is rate limited, sessions are
   HMAC-signed `HttpOnly; SameSite=Strict` cookies.
 - Every state-changing request needs a custom header plus a matching `Origin`, so other websites cannot drive it.
   Host header is checked to block DNS rebinding. Strict CSP (`script-src 'self'`, no inline code), no CDNs.
@@ -65,5 +87,6 @@ Prefer putting it behind a VPN or a reverse proxy with HTTPS. Do not expose it t
 ## Tests
 
 ```bash
-.venv/bin/pip install -r requirements-dev.txt && .venv/bin/python -m pytest
+# from the repository root
+python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt && .venv/bin/python -m pytest
 ```

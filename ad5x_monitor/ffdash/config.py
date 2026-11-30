@@ -47,6 +47,9 @@ class Settings:
     allowed_hosts: tuple[str, ...] = ()
     session_secret: str = field(default_factory=lambda: secrets.token_hex(32), repr=False)
     session_ttl: int = 12 * 3600
+    # Home Assistant ingress: HA authenticates the user, so only HA's proxy may connect.
+    ingress: bool = False
+    ingress_peer: str = "172.30.32.2"
 
     @property
     def auth_required(self) -> bool:
@@ -71,6 +74,8 @@ class Settings:
                 h.strip().lower() for h in e.get("FF_ALLOWED_HOSTS", "").split(",") if h.strip()
             ),
             session_secret=e.get("FF_SESSION_SECRET") or secrets.token_hex(32),
+            ingress=_flag(e.get("FF_INGRESS")),
+            ingress_peer=e.get("FF_INGRESS_PEER", "172.30.32.2").strip(),
         )
         s.validate(insecure_ok=_flag(e.get("FF_INSECURE_ALLOW_NO_AUTH")))
         return s
@@ -88,7 +93,7 @@ class Settings:
             ]
             if missing:
                 raise ConfigError("Missing required settings: " + ", ".join(missing))
-        if not is_loopback(self.bind) and not self.auth_required and not insecure_ok:
+        if not is_loopback(self.bind) and not self.auth_required and not self.ingress and not insecure_ok:
             raise ConfigError(
                 f"Refusing to listen on {self.bind} without a password. Set FF_DASH_PASSWORD "
                 "(recommended), bind to 127.0.0.1, or set FF_INSECURE_ALLOW_NO_AUTH=1."

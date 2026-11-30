@@ -117,7 +117,7 @@ def create_app(settings: Settings, backend: Backend | None = None) -> FastAPI:
 
     app = FastAPI(title="FlashForge Dashboard", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 
-    host_checked = is_loopback(settings.bind) or bool(settings.allowed_hosts)
+    host_checked = (is_loopback(settings.bind) or bool(settings.allowed_hosts)) and not settings.ingress
     allowed_hosts = {"localhost", "127.0.0.1", "::1", settings.bind.lower(), *settings.allowed_hosts}
 
     def client_key(request: Request) -> str:
@@ -132,6 +132,10 @@ def create_app(settings: Settings, backend: Backend | None = None) -> FastAPI:
     @app.middleware("http")
     async def guard(request: Request, call_next):
         path = request.url.path
+        # Ingress mode: Home Assistant already authenticated the user. Accept only HA's proxy, so
+        # nothing else on the Docker network (other add-ons, containers) can reach the controls.
+        if settings.ingress and client_key(request) != settings.ingress_peer:
+            return JSONResponse({"detail": "Forbidden"}, status_code=403)
         # DNS-rebinding defence: only answer for hostnames we expect.
         if host_checked and hostname(request.headers.get("host", "")) not in allowed_hosts:
             return JSONResponse({"detail": "Unexpected Host header"}, status_code=400)
@@ -139,8 +143,10 @@ def create_app(settings: Settings, backend: Backend | None = None) -> FastAPI:
             if request.method not in ("GET", "HEAD"):
                 # Custom header forces a CORS preflight, which we never grant; Origin must also match.
                 origin = request.headers.get("origin")
+                # Behind HA ingress the browser's Origin is HA's address, passed on as X-Forwarded-Host.
+                seen_host = (request.headers.get("x-forwarded-host") if settings.ingress else None) or request.headers.get("host", "")
                 if request.headers.get("x-ff-request") != "1" or (
-                    origin and hostname(origin.split("://", 1)[-1].split("/", 1)[0]) != hostname(request.headers.get("host", ""))
+                    origin and hostname(origin.split("://", 1)[-1].split("/", 1)[0]) != hostname(seen_host)
                 ):
                     return JSONResponse({"detail": "Cross-site request blocked"}, status_code=403)
             if (

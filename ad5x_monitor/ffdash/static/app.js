@@ -29,7 +29,7 @@ async function api(path, body) {
     opts.body = JSON.stringify(body);
   }
   const res = await fetch(path, opts);
-  if (res.status === 401 && path !== "/api/login") { showLogin(); throw new ApiError(401, "Login required"); }
+  if (res.status === 401 && path !== "api/login") { showLogin(); throw new ApiError(401, "Login required"); }
   let data = null;
   try { data = await res.json(); } catch (_) { /* non-JSON body */ }
   if (!res.ok) throw new ApiError(res.status, (data && data.detail && (typeof data.detail === "string" ? data.detail : "Invalid request")) || `HTTP ${res.status}`);
@@ -91,13 +91,13 @@ $("login-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const err = $("login-err");
   try {
-    await api("/api/login", { password: $("login-pw").value });
+    await api("api/login", { password: $("login-pw").value });
     $("login-pw").value = ""; err.hidden = true; $("login-dlg").close();
     await start();
   } catch (ex) { err.textContent = ex.message; err.hidden = false; }
 });
 $("logout").addEventListener("click", async () => {
-  try { await api("/api/logout", {}); } catch (_) { /* ignore */ }
+  try { await api("api/logout", {}); } catch (_) { /* ignore */ }
   stop(); showLogin();
 });
 
@@ -188,7 +188,7 @@ function updateThumb(file) {
   state.thumbFor = file;
   if (!state.files.some((f) => f.name === file)) { img.hidden = true; return; }
   img.onload = () => { img.hidden = false; }; img.onerror = () => { img.hidden = true; };
-  img.src = "/api/files/thumb?name=" + encodeURIComponent(file);
+  img.src = "api/files/thumb?name=" + encodeURIComponent(file);
 }
 
 // ------------------------------------------------------------ chart
@@ -239,20 +239,20 @@ function setupCamera(st) {
   const card = $("card-cam"), img = $("cam");
   card.hidden = !st.caps.camera;
   const want = st.caps.camera && !document.hidden;
-  if (want && !img.getAttribute("src")) img.src = "/api/camera";
+  if (want && !img.getAttribute("src")) img.src = "api/camera";
   if (!want && img.getAttribute("src")) img.removeAttribute("src"); // frees the proxy slot
 }
 document.addEventListener("visibilitychange", () => { if (state.status) setupCamera(state.status); });
 
 // ------------------------------------------------------------ files
 async function loadFiles() {
-  try { state.files = await api("/api/files"); } catch (_) { return; }
+  try { state.files = await api("api/files"); } catch (_) { return; }
   state.thumbFor = null; if (state.status) updateThumb(state.status.file);
   const list = $("files");
   list.replaceChildren();
   if (!state.files.length) { list.append(h("li", { class: "muted", text: "No files reported by the printer." })); return; }
   for (const f of state.files) {
-    const img = h("img", { alt: "", loading: "lazy", src: "/api/files/thumb?name=" + encodeURIComponent(f.name) });
+    const img = h("img", { alt: "", loading: "lazy", src: "api/files/thumb?name=" + encodeURIComponent(f.name) });
     img.onerror = () => { img.style.visibility = "hidden"; };
     const meta = [f.print_time_s ? fmtDur(f.print_time_s) : null, f.weight_g ? `${f.weight_g.toFixed(1)} g` : null, f.multicolor ? "multicolor" : null].filter(Boolean).join(" · ");
     list.append(h("li", {}, img,
@@ -284,15 +284,15 @@ async function startPrintFlow(f) {
   if (!(await confirmDialog("Start print", body, "Start print"))) return;
   const mapping = {};
   for (const [tool, sel] of picks) mapping[tool] = parseInt(sel.value, 10);
-  await act("/api/print", { file: f.name, leveling: level.checked, confirm: true, mapping }, "Print started");
+  await act("api/print", { file: f.name, leveling: level.checked, confirm: true, mapping }, "Print started");
 }
 
 // ------------------------------------------------------------ polling
 async function refreshStatus() {
-  try { render(await api("/api/status")); state.lastStatusOk = Date.now(); }
+  try { render(await api("api/status")); state.lastStatusOk = Date.now(); }
   catch (e) { if (e.status !== 401) { const c = $("conn"); c.textContent = "no link"; c.className = "pill pill-off"; } }
 }
-async function refreshHistory() { try { drawChart(await api("/api/history")); } catch (_) { /* ignore */ } }
+async function refreshHistory() { try { drawChart(await api("api/history")); } catch (_) { /* ignore */ } }
 function refreshSoon() { setTimeout(() => { refreshStatus(); refreshHistory(); }, 800); }
 
 function stop() { state.timers.forEach(clearInterval); state.timers = []; $("cam").removeAttribute("src"); }
@@ -310,17 +310,17 @@ async function start() {
 }
 
 // ------------------------------------------------------------ controls
-$("b-pause").addEventListener("click", () => act("/api/job/pause", {}, "Pausing"));
-$("b-resume").addEventListener("click", () => act("/api/job/resume", {}, "Resuming"));
-$("b-clear").addEventListener("click", () => act("/api/job/clear", {}, "Platform cleared"));
+$("b-pause").addEventListener("click", () => act("api/job/pause", {}, "Pausing"));
+$("b-resume").addEventListener("click", () => act("api/job/resume", {}, "Resuming"));
+$("b-clear").addEventListener("click", () => act("api/job/clear", {}, "Platform cleared"));
 $("b-cancel").addEventListener("click", async () => {
   const f = state.status && state.status.file;
   const ok = await confirmDialog("Cancel this print?", h("p", {}, "The print", f ? [" ", h("strong", { text: f })] : "", " will be stopped and cannot be resumed."), "Cancel print", true);
-  if (ok) await act("/api/job/cancel", { confirm: true }, "Print cancelled");
+  if (ok) await act("api/job/cancel", { confirm: true }, "Print cancelled");
 });
-$("led").addEventListener("change", (e) => act("/api/led", { on: e.target.checked }));
+$("led").addEventListener("change", (e) => act("api/led", { on: e.target.checked }));
 $("speed").addEventListener("input", (e) => { $("speed-out").textContent = `${e.target.value}%`; });
-$("speed").addEventListener("change", (e) => act("/api/speed", { percent: parseInt(e.target.value, 10) }, "Speed set"));
+$("speed").addEventListener("change", (e) => act("api/speed", { percent: parseInt(e.target.value, 10) }, "Speed set"));
 $("temp-target").addEventListener("change", () => {
   const lim = state.cfg.limits; $("temp-value").max = $("temp-target").value === "nozzle" ? lim.nozzle : lim.bed;
 });
@@ -328,15 +328,15 @@ $("temp-form").addEventListener("submit", (e) => {
   e.preventDefault();
   const v = parseInt($("temp-value").value, 10);
   if (Number.isNaN(v)) return toast("Enter a temperature", true);
-  act("/api/temp", { target: $("temp-target").value, value: v }, "Target set");
+  act("api/temp", { target: $("temp-target").value, value: v }, "Target set");
 });
-$("temp-off").addEventListener("click", () => act("/api/temp", { target: $("temp-target").value, value: 0 }, "Heater off"));
+$("temp-off").addEventListener("click", () => act("api/temp", { target: $("temp-target").value, value: 0 }, "Heater off"));
 $("files-refresh").addEventListener("click", loadFiles);
 
 // ------------------------------------------------------------ boot
 (async () => {
   try {
-    state.cfg = await api("/api/config");
+    state.cfg = await api("api/config");
     if (state.cfg.auth_required && !state.cfg.authenticated) showLogin();
     else await start();
   } catch (e) {

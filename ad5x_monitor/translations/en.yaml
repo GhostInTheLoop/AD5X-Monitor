@@ -1,0 +1,22 @@
+configuration:
+  printer_host:
+    name: Printer IP address
+    description: LAN IP of the printer (give it a fixed DHCP lease), for example 192.168.1.50.
+  serial_number:
+    name: Serial number
+    description: From the printer's LAN Mode screen, including the SN prefix.
+  check_code:
+    name: Check code
+    description: The 8-digit code shown on the printer's LAN Mode screen. Treat it like a password.
+  read_only:
+    name: Read-only
+    description: Turn off every control (pause, cancel, temperatures, start print) and only monitor.
+  poll_seconds:
+    name: Poll interval (seconds)
+    description: How often the printer is queried.
+  max_nozzle:
+    name: Maximum nozzle target (°C)
+    description: Upper limit the panel will accept. Check it against your printer's rating.
+  max_bed:
+    name: Maximum bed target (°C)
+    description: Upper limit the panel will accept. Check it against your printer's rating.
