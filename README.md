@@ -31,6 +31,7 @@ station slots and colors, fans, free disk, lifetime stats, G-code thumbnails, li
 (capped), start a print from the printer's file list including AD5X slot mapping (confirmed), upload a sliced 3MF /
 G-code and send it (with slot mapping), edit filament slot material and color.
 **Preview without a camera:** a 3D / top-down drawing of the print so far (for files sent through Upload) and a thumbnail that fills up as layers complete; the upload dialog shows the sliced model's picture.
+**Spools:** a built-in filament inventory: record spools, say which is in which slot, and the grams each print used are taken off automatically (estimates), with a low-spool alert and a "needs X g, spool has Y g" check when you send a print.
 **Also:** print history (kept across restarts), preheat presets, and fan controls.
 **Alerts:** optional webhook that reports started / paused / resumed / finished / cancelled / failed, plus bed cooled, filament runout, stalled print and printer offline / reconnected.
 
@@ -67,6 +68,7 @@ Prefer putting it behind a VPN or a reverse proxy with HTTPS. Do not expose it t
 | `FF_WEBHOOK_URL` | none | http(s) URL that receives print alerts as JSON |
 | `FF_DATA_DIR` | none | folder for the saved chart and print history (add-on: `/data`); without it history lives in memory |
 | `FF_COOLED_BELOW` / `FF_STALL_MINUTES` | `40` / `20` | bed temperature (C) for the "cooled" alert; minutes without progress for the "stalled" alert |
+| `FF_SPOOL_LOW_G` | `50` | grams at or below which a spool counts as low for the "spool_low" alert (0 = off) |
 | `FF_MAX_UPLOAD_MB` | `250` | largest file accepted by Upload |
 | `FF_SCAN_NETWORK` | none | private network to sweep for the printer, e.g. `192.168.1.0/24` (needed from containers) |
 | `FF_MOCK` | off | simulated printer, no network |

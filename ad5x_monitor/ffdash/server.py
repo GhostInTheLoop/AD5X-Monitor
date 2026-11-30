@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import hmac
+import json
 import logging
 import re
 import time
@@ -20,6 +21,7 @@ from pydantic import BaseModel, Field
 from .events import ACTIVE
 from .backend import IDLE_STATES, Backend, CommandError, make_backend, sniff_image_type
 from .config import Settings, is_loopback
+from .spools import SpoolError
 from .toolpath import pack
 from .uploads import UploadError, UploadStore
 
@@ -402,6 +404,69 @@ def create_app(settings: Settings, backend: Backend | None = None) -> FastAPI:
             raise HTTPException(409, "Slots cannot be edited during a print")
         return await run(backend.configure_slot(slot, body.material, body.color.upper()))
 
+    async def capped_json(request: Request, limit: int = 1024 * 1024) -> dict[str, Any]:
+        """Read a JSON object body, refusing anything larger than `limit` bytes."""
+        raw = b""
+        async for chunk in request.stream():
+            raw += chunk
+            if len(raw) > limit:
+                raise HTTPException(413, "Request body too large")
+        try:
+            data = json.loads(raw or b"{}")
+        except ValueError as err:
+            raise HTTPException(400, "Body must be JSON") from err
+        if not isinstance(data, dict):
+            raise HTTPException(400, "Body must be a JSON object")
+        return data
+
+    def spool_call(fn, *args):
+        try:
+            return fn(*args)
+        except SpoolError as err:
+            raise HTTPException(err.status, str(err)) from err
+
+    @app.get("/api/spools")
+    async def list_spools():
+        return backend.spools.view()
+
+    @app.get("/api/spools/export")
+    async def export_spools():
+        return Response(json.dumps(backend.spools.export(), indent=1), media_type="application/json",
+                        headers={"Content-Disposition": 'attachment; filename="spools.json"'})
+
+    @app.post("/api/spools/import")
+    async def import_spools(request: Request):
+        need_control(request, "import-spools")
+        data = await capped_json(request)
+        replace = bool(data.get("replace"))
+        if replace and data.get("confirm") is not True:
+            raise HTTPException(400, "Replacing all spools requires confirm=true")
+        return {"imported": spool_call(backend.spools.import_, data, replace)}
+
+    @app.post("/api/spools")
+    async def create_spool(request: Request):
+        need_control(request, "add-spool")
+        return spool_call(backend.spools.create, await capped_json(request, 16 * 1024))
+
+    @app.put("/api/spools/{sid}")
+    async def edit_spool(sid: str, request: Request):
+        need_control(request, f"edit-spool {sid[:8]}")
+        return spool_call(backend.spools.update, sid, await capped_json(request, 16 * 1024))
+
+    @app.delete("/api/spools/{sid}")
+    async def delete_spool(sid: str, request: Request):
+        need_control(request, f"delete-spool {sid[:8]}")
+        spool_call(backend.spools.delete, sid)
+        return {"ok": True}
+
+    @app.post("/api/spools/{sid}/load")
+    async def load_spool(sid: str, request: Request):
+        need_control(request, f"load-spool {sid[:8]}")
+        body = await capped_json(request, 1024)
+        if "slot" not in body:
+            raise HTTPException(422, "slot is required (1-4, or null to unload)")
+        return spool_call(backend.spools.load_into, sid, body["slot"])
+
     @app.put("/api/uploads")
     async def stage_upload(request: Request, name: str = Query(max_length=300)):
         need_control(request, f"upload {name[:80]!r}")
@@ -460,7 +525,14 @@ def create_app(settings: Settings, backend: Backend | None = None) -> FastAPI:
             raise HTTPException(409, "Printer is busy")
         if any(not 0 <= t <= 3 or not 1 <= sl <= 4 for t, sl in body.mapping.items()):
             raise HTTPException(422, "Invalid tool/slot mapping")
-        result = await run(backend.upload(str(item.path), body.start, body.leveling, item.info.get("tools", []), body.mapping))
+        if body.start:
+            tools = item.info.get("tools") or [{"tool_id": 0, "used_g": None}]
+            backend.spools.set_plan(item.name, [{"slot": body.mapping.get(t["tool_id"]), "grams": t.get("used_g")} for t in tools])
+        try:
+            result = await run(backend.upload(str(item.path), body.start, body.leveling, item.info.get("tools", []), body.mapping))
+        except HTTPException:
+            backend.spools.plan = None
+            raise
         await keep_model_preview(item, body.mapping)
         store.discard(uid)
         return result
@@ -482,7 +554,15 @@ def create_app(settings: Settings, backend: Backend | None = None) -> FastAPI:
             raise HTTPException(404, "Unknown file")
         if any(not 0 <= t <= 3 or not 1 <= s <= 4 for t, s in body.mapping.items()):
             raise HTTPException(422, "Invalid tool/slot mapping")
-        return await run(backend.start_print(body.file, body.leveling, body.mapping))
+        entry = next((f for f in await backend.files() if f["name"] == body.file), None)
+        # Record how colours map to slots (and their grams) *before* the print starts, so the spools can be charged at the end.
+        backend.spools.set_plan(body.file, [{"slot": body.mapping.get(t["tool_id"]), "grams": t.get("weight_g")}
+                                            for t in (entry or {}).get("tools", [])])
+        try:
+            return await run(backend.start_print(body.file, body.leveling, body.mapping))
+        except HTTPException:
+            backend.spools.plan = None
+            raise
 
     app.mount("/", StaticFiles(directory=STATIC, html=True), name="static")
     return app

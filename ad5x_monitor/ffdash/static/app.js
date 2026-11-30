@@ -4,7 +4,7 @@
 
 const $ = (id) => document.getElementById(id);
 const state = { cfg: null, status: null, files: [], thumbFor: null, thumbOK: false, timers: [], lastStatusOk: 0,
-  model: { file: "", key: "", data: null, drawn: "" },
+  model: { file: "", key: "", data: null, drawn: "" }, spools: [], usage: [], lowG: 50,
   view: (() => { try { return localStorage.getItem("ffdash.view") || "3d"; } catch (_) { return "3d"; } })() };
 
 function h(tag, props, ...kids) {
@@ -24,13 +24,12 @@ class ApiError extends Error {
 }
 
 async function api(path, body, method) {
+  // GET by default; a body means POST unless a method (PUT, DELETE, ...) is given. Every change carries the CSRF header.
   const opts = { credentials: "same-origin" };
-  if (method === "DELETE") {
-    opts.method = "DELETE"; opts.headers = { "X-FF-Request": "1" };
-  } else if (body !== undefined) {
-    opts.method = "POST";
-    opts.headers = { "Content-Type": "application/json", "X-FF-Request": "1" };
-    opts.body = JSON.stringify(body);
+  if (method || body !== undefined) {
+    opts.method = method || "POST";
+    opts.headers = { "X-FF-Request": "1" };
+    if (body !== undefined) { opts.headers["Content-Type"] = "application/json"; opts.body = JSON.stringify(body); }
   }
   const res = await fetch(path, opts);
   if (res.status === 401 && path !== "api/login") { showLogin(); throw new ApiError(401, "Login required"); }
@@ -166,7 +165,7 @@ function render(st) {
   const idle = ["ready", "completed", "cancelled"].includes(st.state);
   for (const b of document.querySelectorAll("#presets button, #cooldown")) b.disabled = !idle;
   // A job just ended: the server records it on its next poll, so look again shortly.
-  if (state.lastState !== undefined && state.lastState !== st.state && ["completed", "cancelled", "error"].includes(st.state)) setTimeout(loadHistory, 7000);
+  if (state.lastState !== undefined && state.lastState !== st.state && ["completed", "cancelled", "error"].includes(st.state)) { setTimeout(loadHistory, 7000); setTimeout(loadSpools, 7000); }
   state.lastState = st.state;
   setupCamera(st);
 }
@@ -181,9 +180,13 @@ function renderSlots(st) {
       const sw = h("span", { class: "swatch" + (s.has_filament ? "" : " empty"), title: s.color || "empty" });
       if (s.has_filament && SAFE_COLOR.test(s.color)) sw.style.background = s.color;
       const editable = !state.cfg.read_only;
+      const sp = state.spools.find((x) => x.slot === s.id && !x.archived);
+      const spoolLine = sp ? h("div", { class: "spool-line" + (state.lowG > 0 && sp.remaining_g <= state.lowG ? " low" : ""),
+        title: sp.material && s.name && sp.material.toUpperCase() !== s.name.toUpperCase() ? `The spool is ${sp.material} but the slot says ${s.name}` : "Filament left on this spool (estimate)",
+        text: `${Math.round(sp.remaining_g)} g left` + (sp.material && s.name && s.has_filament && sp.material.toUpperCase() !== s.name.toUpperCase() ? ` · ${sp.material} ≠ ${s.name}` : "") }) : null;
       const slotEl = h("div", { class: "slot" + (s.id === stn.current_slot ? " active" : "") + (editable ? " editable" : ""),
         title: editable ? "Edit material and color" : null, role: editable ? "button" : null, tabindex: editable ? "0" : null }, sw,
-        h("div", {}, h("div", { class: "v", text: `Slot ${s.id}` }), h("div", { class: "muted", text: s.has_filament ? (s.name || "filament") : "empty" })));
+        h("div", {}, h("div", { class: "v", text: `Slot ${s.id}` }), h("div", { class: "muted", text: s.has_filament ? (s.name || "filament") : "empty" }), spoolLine));
       if (editable) {
         const open = () => editSlot(s);
         slotEl.addEventListener("click", open);
@@ -461,7 +464,8 @@ async function uploadFlow(file) {
       picks.push([t.tool_id, sel]);
       grid.append(h("span", { text: `Color ${t.tool_id + 1}${t.material ? " (" + t.material + ")" : ""}` }), sel);
     }
-    body.append(h("p", { class: "muted", text: "Assign each color in the file to a loaded filament slot." }), grid);
+    body.append(h("p", { class: "muted", text: "Assign each color in the file to a loaded filament slot." }), grid,
+      needsBlock(picks.map(([tool, sel], i) => ({ label: `Color ${tool + 1}`, grams: tools[i].used_g || null, select: sel }))));
   }
   const level = h("input", { type: "checkbox", checked: true });
   const go = h("input", { type: "checkbox", checked: true });
@@ -503,7 +507,8 @@ async function startPrintFlow(f) {
       picks.push([t.tool_id, sel]);
       grid.append(h("span", { text: `Tool ${t.tool_id + 1} (${t.material || "?"})` }), sel);
     }
-    body.append(h("p", { class: "muted", text: "Assign each color in the file to a loaded filament slot." }), grid);
+    body.append(h("p", { class: "muted", text: "Assign each color in the file to a loaded filament slot." }), grid,
+      needsBlock(picks.map(([tool, sel], i) => ({ label: `Tool ${tool + 1}`, grams: f.tools[i].weight_g || null, select: sel }))));
   }
   body.append(h("p", { class: "muted", text: "Make sure the build plate is clear." }));
   if (!(await confirmDialog("Start print", body, "Start print"))) return;
@@ -526,6 +531,97 @@ for (const [id, fan] of [["fan-cooling", "cooling"], ["fan-chamber", "chamber"]]
   $(id).addEventListener("change", (e) => act("api/fan", { fan, percent: parseInt(e.target.value, 10) }, "Fan set"));
 }
 $("cooldown").addEventListener("click", () => act("api/cooldown", {}, "Cooling down"));
+
+// ------------------------------------------------------------ spools
+async function loadSpools() {
+  let d; try { d = await api("api/spools"); } catch (_) { return; }
+  state.spools = d.spools; state.usage = d.usage; state.lowG = d.low_g;
+  renderSpools(); if (state.status) renderSlots(state.status);
+}
+
+function spoolLabel(sp) { return sp.name || [sp.brand, sp.material].filter(Boolean).join(" ") || "Spool"; }
+
+function renderSpools() {
+  const list = $("spools"); list.replaceChildren();
+  const live = state.spools.filter((s) => !s.archived);
+  const grams = live.reduce((a, s) => a + s.remaining_g, 0);
+  $("spool-summary").textContent = state.spools.length ? `${live.length} spool${live.length === 1 ? "" : "s"} · about ${Math.round(grams)} g of filament left` : "No spools yet. Add your spools to track how much filament is left.";
+  for (const sp of state.spools) {
+    const frac = sp.initial_g > 0 ? Math.max(0, Math.min(1, sp.remaining_g / sp.initial_g)) : 0;
+    const low = state.lowG > 0 && sp.remaining_g <= state.lowG && !sp.archived;
+    const sw = h("span", { class: "swatch" }); if (SAFE_COLOR.test(sp.color)) sw.style.background = sp.color;
+    const bar = h("div", { class: "spool-bar" + (low ? " low" : "") }, h("div", {})); bar.firstChild.style.width = `${Math.round(frac * 100)}%`;
+    const sel = h("select", { "aria-label": `Slot for ${spoolLabel(sp)}`, disabled: sp.archived },
+      h("option", { value: "", text: "Not loaded" }), ...[1, 2, 3, 4].map((n) => h("option", { value: String(n), text: `In slot ${n}`, selected: sp.slot === n })));
+    sel.addEventListener("change", () => spoolAct(`api/spools/${sp.id}/load`, { slot: sel.value ? parseInt(sel.value, 10) : null }));
+    list.append(h("li", { class: sp.archived ? "archived" : "" }, sw,
+      h("div", { class: "spool-main" },
+        h("div", { class: "name", text: spoolLabel(sp), title: spoolLabel(sp) }),
+        h("div", { class: "muted", text: [sp.brand && sp.name ? sp.brand : "", sp.material, sp.notes].filter(Boolean).join(" · ") }),
+        bar, h("div", { class: low ? "short" : "muted", text: `${Math.round(sp.remaining_g)} g of ${Math.round(sp.initial_g)} g${low ? " · running low" : ""}` })),
+      sp.slot ? h("span", { class: "pill pill-busy", text: `Slot ${sp.slot}` }) : null,
+      sp.archived ? h("span", { class: "pill", text: "archived" }) : null,
+      h("div", { class: "spool-actions control-only" }, sel,
+        h("button", { class: "btn small", type: "button", text: "Edit", onclick: () => editSpool(sp) }),
+        h("button", { class: "btn small btn-ghost", type: "button", text: sp.archived ? "Restore" : "Archive", onclick: () => spoolAct(`api/spools/${sp.id}`, { archived: !sp.archived }, null, "PUT") }),
+        h("button", { class: "btn small btn-danger", type: "button", text: "Delete", onclick: () => deleteSpool(sp) }))));
+  }
+  const box = $("spool-usage-box"), ul = $("usage-list"); ul.replaceChildren();
+  box.hidden = !state.usage.length;
+  for (const u of state.usage.slice(0, 8)) ul.append(h("li", { text: `${new Date(u.t * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })} · ${u.label}: ${u.grams} g · ${u.file || "?"} (${u.result}${u.source === "estimate" ? ", printer estimate" : ""})` }));
+}
+
+async function spoolAct(path, body, okMsg, method) {
+  try { await api(path, body, method); if (okMsg) toast(okMsg); } catch (e) { if (e.status !== 401) toast(e.message, true); }
+  loadSpools();
+}
+
+async function editSpool(sp) {
+  const f = (id, props) => h("input", { id: `sp-${id}`, ...props });
+  const name = f("name", { type: "text", maxlength: "40", value: sp ? sp.name : "", placeholder: "optional, e.g. Red PLA" });
+  const brand = f("brand", { type: "text", maxlength: "40", value: sp ? sp.brand : "" });
+  const mat = f("mat", { type: "text", maxlength: "16", value: sp ? sp.material : "PLA", list: "slot-mats", autocomplete: "off" });
+  const col = f("col", { type: "color", value: sp && SAFE_COLOR.test(sp.color) ? sp.color : "#808080" });
+  const init = f("init", { type: "number", min: "0", max: "10000", step: "1", value: sp ? String(sp.initial_g) : "1000" });
+  const left = f("left", { type: "number", min: "0", max: "10000", step: "1", value: sp ? String(sp.remaining_g) : "1000" });
+  const notes = f("notes", { type: "text", maxlength: "200", value: sp ? sp.notes : "" });
+  if (!sp) init.addEventListener("input", () => { left.value = init.value; });      // a new spool starts full
+  const body = h("div", {}, h("datalist", { id: "slot-mats" }, MATERIALS.map((m) => h("option", { value: m }))),
+    h("div", { class: "field-grid" }, h("span", { text: "Name" }), name, h("span", { text: "Brand" }), brand, h("span", { text: "Material" }), mat,
+      h("span", { text: "Color" }), col, h("span", { text: "Full spool (g)" }), init, h("span", { text: "Left now (g)" }), left, h("span", { text: "Notes" }), notes));
+  if (!(await confirmDialog(sp ? "Edit spool" : "Add spool", body, "Save"))) return;
+  const data = { name: name.value, brand: brand.value, material: mat.value.trim(), color: col.value, initial_g: parseFloat(init.value), remaining_g: parseFloat(left.value), notes: notes.value };
+  if (Number.isNaN(data.initial_g) || Number.isNaN(data.remaining_g)) return toast("Enter the weights in grams", true);
+  await spoolAct(sp ? `api/spools/${sp.id}` : "api/spools", data, sp ? "Spool updated" : "Spool added", sp ? "PUT" : undefined);
+}
+
+async function deleteSpool(sp) {
+  if (await confirmDialog("Delete this spool?", h("p", {}, h("strong", { text: spoolLabel(sp) }), " will be removed from the list. Archive it instead to keep the record."), "Delete", true)) await spoolAct(`api/spools/${sp.id}`, undefined, "Spool deleted", "DELETE");
+}
+
+$("spool-add").addEventListener("click", () => editSpool(null));
+$("spool-import").addEventListener("click", () => $("spool-import-file").click());
+$("spool-import-file").addEventListener("change", async (e) => {
+  const file = e.target.files[0]; e.target.value = ""; if (!file) return;
+  if (file.size > 1024 * 1024) return toast("That file is too large to be a spool list", true);
+  let data; try { data = JSON.parse(await file.text()); } catch (_) { return toast("That file is not valid JSON", true); }
+  try { const r = await api("api/spools/import", { spools: data.spools }); toast(`Imported ${r.imported} spool(s)`); } catch (er) { if (er.status !== 401) toast(er.message, true); }
+  loadSpools();
+});
+
+// "needs X g, spool has Y g" lines for the send / start dialogs
+function needsNote(grams, slotId) {
+  const sp = state.spools.find((x) => x.slot === slotId && !x.archived);
+  if (!sp) return h("span", { class: "muted", text: "No spool is assigned to this slot." });
+  if (grams && sp.remaining_g < grams) return h("span", { class: "short", text: `Needs about ${grams.toFixed(1)} g but ${spoolLabel(sp)} has ${Math.round(sp.remaining_g)} g.` });
+  return h("span", { class: "muted", text: `${grams ? `Needs about ${grams.toFixed(1)} g · ` : ""}${spoolLabel(sp)} has ${Math.round(sp.remaining_g)} g.` });
+}
+function needsBlock(items) {                      // items: [{ label, grams, select }]
+  const box = h("div", { class: "needs", "aria-live": "polite" });
+  const paint = () => box.replaceChildren(...items.map((it) => h("div", {}, h("span", { class: "muted", text: `${it.label}: ` }), needsNote(it.grams, parseInt(it.select.value, 10)))));
+  for (const it of items) it.select.addEventListener("change", paint);
+  paint(); return box;
+}
 
 const RESULT_CLASS = { finished: "pill-on", cancelled: "pill-warn", failed: "pill-off" };
 async function loadHistory() {
@@ -568,8 +664,8 @@ async function start() {
   const sp = $("speed"); sp.min = state.cfg.limits.speed[0]; sp.max = state.cfg.limits.speed[1];
   temp.max = state.cfg.limits.nozzle;
   buildPresets();
-  await Promise.all([refreshStatus(), refreshHistory(), loadFiles(), loadHistory()]);
-  state.timers.push(setInterval(refreshStatus, 2000), setInterval(refreshHistory, 10000), setInterval(loadHistory, 60000));
+  await Promise.all([refreshStatus(), refreshHistory(), loadFiles(), loadHistory(), loadSpools()]);
+  state.timers.push(setInterval(refreshStatus, 2000), setInterval(refreshHistory, 10000), setInterval(loadHistory, 60000), setInterval(loadSpools, 60000));
 }
 
 // ------------------------------------------------------------ controls

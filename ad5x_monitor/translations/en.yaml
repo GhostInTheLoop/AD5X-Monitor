@@ -20,6 +20,9 @@ configuration:
   stall_minutes:
     name: Stalled print alert (minutes)
     description: Send a "stalled" alert if a running print shows no progress for this many minutes.
+  spool_low_g:
+    name: Low spool alert (grams)
+    description: Send a "spool_low" alert when the spool in use drops to this many grams or less. 0 turns it off.
   read_only:
     name: Read-only
     description: Turn off every control (pause, cancel, temperatures, start print) and only monitor.

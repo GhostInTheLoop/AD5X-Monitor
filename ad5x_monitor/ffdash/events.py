@@ -47,6 +47,7 @@ class JobEvents:
         self.file = ""
         self.name = ""
         self.snap: dict[str, Any] = {}  # last numbers seen while a job was active
+        self.last_slot = 0              # material-station slot that most recently fed the print
         self._reset_watchers()
         self.cool_pending, self.cool_since = False, 0.0
 
@@ -65,6 +66,9 @@ class JobEvents:
         if st.get("file"):
             self.file = st["file"]
         if state in ACTIVE:
+            slot = (st.get("station") or {}).get("current_slot") or 0
+            if slot:
+                self.last_slot = slot
             self.snap = {k: st.get(k, 0) for k in ("progress", "layer", "total_layers", "elapsed_s")}
             self.snap["filament_g"] = (st.get("filament") or {}).get("weight_g", 0)
         names: list[str] = []
@@ -76,6 +80,7 @@ class JobEvents:
                 self.active = True
                 self._reset_watchers()
                 self.cool_pending = False
+                self.last_slot = (st.get("station") or {}).get("current_slot") or 0
                 names.append("started")
             elif self.active:
                 if state == "paused" and prev != "paused":

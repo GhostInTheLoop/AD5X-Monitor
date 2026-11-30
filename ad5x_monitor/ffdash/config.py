@@ -57,6 +57,7 @@ class Settings:
     max_upload_mb: int = 250
     cooled_below: int = 40        # "bed cooled" alert: bed temperature (C) the bed must drop below after a print
     stall_minutes: int = 20       # "stalled" alert: minutes without progress while printing
+    spool_low_g: int = 50         # "spool_low" alert: remaining grams at or below which a spool counts as low (0 = off)
     # Where history and the print log are kept (the add-on's /data). Empty: print log in memory only.
     data_dir: str = ""
 
@@ -91,6 +92,7 @@ class Settings:
             data_dir=e.get("FF_DATA_DIR", "").strip(),
             cooled_below=max(25, min(80, int(e.get("FF_COOLED_BELOW", "40")))),
             stall_minutes=max(5, min(240, int(e.get("FF_STALL_MINUTES", "20")))),
+            spool_low_g=max(0, min(500, int(e.get("FF_SPOOL_LOW_G", "50")))),
         )
         s.validate(insecure_ok=_flag(e.get("FF_INSECURE_ALLOW_NO_AUTH")))
         return s
