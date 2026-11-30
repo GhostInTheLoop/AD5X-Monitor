@@ -121,5 +121,6 @@ def test_end_to_end_with_the_mock_printer():
         return [e["event"] for e in got], got
 
     events, got = asyncio.run(go())
-    assert events == ["paused", "resumed", "cancelled"]
+    assert events == ["paused", "resumed", "cancelled", "cooled"]                  # the mock bed cools after the cancel
     assert all(e["file"] == "benchy_4color.gcode" for e in got)
+    assert got[-1]["bed_c"] <= 40 and got[-1]["below_c"] == 40

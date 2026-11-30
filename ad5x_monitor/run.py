@@ -31,6 +31,8 @@ def env_from_options(opts: dict) -> dict[str, str]:
         "FF_SERIAL": str(opts.get("serial_number", "")).strip(),
         "FF_CHECK_CODE": str(opts.get("check_code", "")).strip(),
         "FF_WEBHOOK_URL": webhook_url(opts),
+        "FF_COOLED_BELOW": str(opts.get("cooled_below_c", 40)),
+        "FF_STALL_MINUTES": str(opts.get("stall_minutes", 20)),
         "FF_SCAN_NETWORK": str(opts.get("scan_network", "") or "").strip(),
         "FF_READ_ONLY": "1" if opts.get("read_only") else "0",
         "FF_POLL_SECONDS": str(opts.get("poll_seconds", 5)),

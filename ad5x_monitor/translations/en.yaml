@@ -14,6 +14,12 @@ configuration:
   webhook_id:
     name: Alert webhook ID (optional)
     description: Webhook ID of a Home Assistant automation. When set, print alerts (started, paused, resumed, finished, cancelled, failed) are posted to it.
+  cooled_below_c:
+    name: Bed cooled alert (°C)
+    description: After a print ends, send a "cooled" alert once the bed is at or below this temperature (and its heater is off).
+  stall_minutes:
+    name: Stalled print alert (minutes)
+    description: Send a "stalled" alert if a running print shows no progress for this many minutes.
   read_only:
     name: Read-only
     description: Turn off every control (pause, cancel, temperatures, start print) and only monitor.

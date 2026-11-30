@@ -87,7 +87,7 @@ class RealBackend:
         self._last_save = 0.0
         self._files_cache: list[dict[str, Any]] = []
         self._wake = asyncio.Event()
-        self._jobs = JobTracker(Notifier(settings.webhook_url), self._store)
+        self._jobs = JobTracker(Notifier(settings.webhook_url), self._store, settings.cooled_below, settings.stall_minutes)
         self._link_up = False   # currently talking to the printer
         self._was_up = False    # has ever talked to the printer
         self._fails = 0
@@ -177,6 +177,7 @@ class RealBackend:
     def _on_failure(self, msg: str) -> None:
         """Say what went wrong when it first happens, then only occasional reminders."""
         self._fails += 1
+        self._jobs.link_failed()
         if self._link_up:
             log.warning("Lost connection to the printer: %s", msg)
         elif msg != self._last_err:
@@ -541,7 +542,7 @@ class MockBackend:
         self.total_layers = 240
         self.calls: list[tuple] = []
         self._store = DataStore(settings.data_dir or None)
-        self._jobs = JobTracker(Notifier(settings.webhook_url), self._store)
+        self._jobs = JobTracker(Notifier(settings.webhook_url), self._store, settings.cooled_below, settings.stall_minutes)
         self.fans = {"cooling": 100, "chamber": 0}
         self._layer_cache: dict[str, int] = {}
         self.slots = [

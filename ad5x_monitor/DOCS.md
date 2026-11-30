@@ -15,6 +15,8 @@
 | Read-only | Disables every control and leaves monitoring only |
 | Poll interval | Seconds between status queries (2-60) |
 | Max nozzle / bed | Upper limits for temperature targets; set them for your printer |
+| Bed cooled alert | Temperature (°C) the bed must drop to after a print for the `cooled` alert (default 40) |
+| Stalled print alert | Minutes without progress before the `stalled` alert (default 20) |
 
 Start the add-on, then open **AD5X** in the sidebar.
 
@@ -86,17 +88,42 @@ material station). This only changes the label shown on the printer and used to 
 filament. It is refused while a print is active and in read-only mode.
 
 ## Print alerts
-The add-on can tell Home Assistant when a print **starts, pauses, resumes, finishes, is cancelled or fails**.
-It does this with a Home Assistant *webhook*: it posts one small JSON message to a URL you choose, so it needs
-no access to Home Assistant's API.
+The add-on can tell Home Assistant what is happening with a print. It does this with a Home Assistant *webhook*:
+it posts one small JSON message to a URL you choose, so it needs no access to Home Assistant's API.
 
 1. Create an automation with a **Webhook** trigger and copy its webhook ID (use a long random one; it acts
    like a password).
 2. Paste that ID into **Alert webhook ID** in the add-on options and restart the add-on.
-3. Example automation:
+3. Use the `event` field to decide what to do. Events:
+
+| `event` | Sent when | Extra fields |
+|---|---|---|
+| `started`, `paused`, `resumed` | the print changes state | |
+| `finished`, `cancelled`, `failed` | the print ends | `filament_g`, and `error_code` for `failed` |
+| `cooled` | after a print ended, the bed heater is off and the bed is at or below **Bed cooled alert** (default 40 °C): "safe to remove" | `bed_c`, `below_c`, `minutes` |
+| `runout` | the filament slot that is feeding the print is empty, on two updates in a row | `slot`, `material`, `color` |
+| `stalled` | the print says "printing" but neither progress nor layer has moved for **Stalled print alert** minutes (default 20) | `minutes` |
+| `offline` | the printer was unreachable for 2 minutes during a print | `minutes`, last known `progress` and `file` |
+| `reconnected` | it is reachable again after an `offline` alert | `minutes` |
+
+Every message also has `state`, `printer`, `file`, `progress`, `layer`, `total_layers`, `elapsed_s` and `time`.
+Each alert is sent once per occurrence. A print that is already running when the add-on starts is not announced,
+only its end. Delivery is tried twice and failures are logged without the URL.
+
+How the new ones decide, and their limits:
+- **cooled** waits for the next update after the print ends, stops waiting if the bed is heated again or a new
+  print starts, and gives up after 4 hours. Set the temperature a little above your room temperature.
+- **runout** uses the material station's per-slot filament sensor, so it needs a printer with a material station
+  (AD5X). It ignores slots that are not feeding the print and one-off flickers.
+- **stalled** only counts time in the "printing" state (not heating, paused or finished). A long layer that really
+  does not move the progress for the whole period would also trigger it, so raise the minutes if you print
+  something unusual.
+- **offline** is only sent while a print is running; the add-on cannot tell *why* it lost the printer.
+
+Example automation that notifies you about the important ones:
 
 ```yaml
-alias: AD5X print finished
+alias: AD5X alerts
 triggers:
   - trigger: webhook
     webhook_id: "paste-your-id-here"
@@ -104,17 +131,19 @@ triggers:
     local_only: true
 conditions:
   - condition: template
-    value_template: "{{ trigger.json.event in ['finished', 'failed'] }}"
+    value_template: "{{ trigger.json.event in ['finished', 'failed', 'cooled', 'runout', 'stalled', 'offline'] }}"
 actions:
   - action: notify.notify
     data:
       title: "{{ trigger.json.printer }}: {{ trigger.json.event }}"
-      message: "{{ trigger.json.file }} ({{ trigger.json.progress | round(0) }}%)"
+      message: >-
+        {% set e = trigger.json %}
+        {% if e.event == 'cooled' %}Bed is {{ e.bed_c }} °C: safe to remove {{ e.file }}.
+        {% elif e.event == 'runout' %}Slot {{ e.slot }} ({{ e.material }}) is empty.
+        {% elif e.event == 'stalled' %}No progress for {{ e.minutes }} min at {{ e.progress | round(0) | int }}%.
+        {% elif e.event == 'offline' %}Lost the printer for {{ e.minutes }} min during {{ e.file }}.
+        {% else %}{{ e.file }} ({{ e.progress | round(0) | int }}%){% endif %}
 ```
-
-The message contains `event`, `state`, `printer`, `file`, `progress`, `layer`, `total_layers`, `elapsed_s`,
-`time`, and `error_code` for failures. A print that is already running when the add-on starts is not announced,
-only its end. Delivery is tried twice and failures are logged without the URL.
 
 ## Security
 - The panel is served only through Home Assistant ingress. No port is published, and the add-on
