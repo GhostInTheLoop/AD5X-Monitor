@@ -56,7 +56,7 @@
         <div class="temp" id="t-chamber-wrap" hidden><span class="k">Chamber</span><span class="big" id="t-chamber">–</span><span class="muted" id="t-chamber-t"></span></div>
       </div>
       <canvas id="chart" width="640" height="180" aria-label="Temperature history"></canvas>
-      <div class="legend"><span class="dot c-nozzle"></span>Nozzle <span class="dot c-bed"></span>Bed <span class="dot c-chamber"></span>Chamber <span class="muted">dashed = target</span></div>
+      <div class="legend"><span class="dot c-nozzle"></span>Nozzle <span class="dot c-bed"></span>Bed <span id="leg-chamber"><span class="dot c-chamber"></span>Chamber</span> <span class="muted">dashed = target</span></div>
       <form id="temp-form" class="inline-form control-only">
         <label>Set <select id="temp-target"><option value="nozzle">nozzle</option><option value="bed">bed</option></select></label>
         <input id="temp-value" type="number" min="0" step="1" inputmode="numeric" aria-label="Target temperature">
