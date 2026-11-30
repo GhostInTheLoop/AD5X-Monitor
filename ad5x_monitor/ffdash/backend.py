@@ -148,6 +148,12 @@ class RealBackend:
         found = await find_printers(self.s, self.host)
         pick, why = choose(found, self.serial, self.host)
         if pick is None:
+            if self.host and not found:
+                raise RuntimeError(
+                    f"Could not read the serial number from the printer at {self.host} (tried its control port "
+                    "8899 and UDP discovery). Enter the serial number in the settings; it is on the printer's "
+                    "LAN Mode screen."
+                )
             raise RuntimeError(why)
         if not (pick.serial or self.serial):
             raise RuntimeError("The printer did not report a serial number; set it in the settings")
