@@ -1,0 +1,3 @@
+# The image is built on top of the OrcaSlicer image from linuxserver.io (nothing from it is copied into this repository).
+build_from:
+  amd64: lscr.io/linuxserver/orcaslicer:latest

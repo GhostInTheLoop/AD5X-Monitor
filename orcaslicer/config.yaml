@@ -1,0 +1,31 @@
+name: OrcaSlicer
+version: "0.1.0"
+slug: orcaslicer
+description: The OrcaSlicer slicer in your browser, saving sliced files where AD5X Monitor can pick them up
+url: https://github.com/GhostInTheLoop/AD5X-Monitor
+# First release: written without being able to run the container. See the Documentation tab for the first-run checklist.
+stage: experimental
+# Only amd64 is declared: the base image's other architectures were not verified.
+arch:
+  - amd64
+# The image brings its own s6-overlay init; Home Assistant must not add another one.
+init: false
+# A desktop slicer is heavy: start it when you want to slice.
+boot: manual
+startup: application
+ports:
+  3001/tcp: 3001
+ports_description:
+  3001/tcp: Web interface (HTTPS, password protected)
+webui: "https://[HOST]:[PORT:3001]"
+map:
+  - type: addon_config     # /config: OrcaSlicer's settings and profiles (included in Home Assistant backups)
+    read_only: false
+  - type: share            # /share: sliced files are exported here for AD5X Monitor
+    read_only: false
+options:
+  username: "orca"
+  password: ""
+schema:
+  username: str
+  password: password

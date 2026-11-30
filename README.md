@@ -18,6 +18,12 @@ The panel is served only through HA ingress (no network port is published), is v
 only, and the add-on accepts connections only from HA's ingress proxy. See
 [`ad5x_monitor/DOCS.md`](ad5x_monitor/DOCS.md).
 
+### Optional: OrcaSlicer add-on (experimental)
+
+The same repository also offers an **OrcaSlicer** add-on that runs the slicer in your browser and saves sliced files where
+AD5X Monitor lists them under **From your slicer**. It needs a password, uses its own port (3001) and has not been run in a
+real container yet; read [`orcaslicer/DOCS.md`](orcaslicer/DOCS.md) first.
+
 ## Run standalone
 
 
