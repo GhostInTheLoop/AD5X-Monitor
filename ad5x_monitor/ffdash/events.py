@@ -36,6 +36,7 @@ class JobEvents:
         self.prev: str | None = None
         self.active = False
         self.file = ""
+        self.snap: dict[str, Any] = {}  # last numbers seen while a job was active
 
     def feed(self, st: dict[str, Any]) -> list[dict[str, Any]]:
         state = st.get("state", "unknown")
@@ -43,6 +44,9 @@ class JobEvents:
             return []
         if st.get("file"):
             self.file = st["file"]
+        if state in ACTIVE:
+            self.snap = {k: st.get(k, 0) for k in ("progress", "layer", "total_layers", "elapsed_s")}
+            self.snap["filament_g"] = (st.get("filament") or {}).get("weight_g", 0)
         if self.prev is None:  # first sight: remember it, but do not announce a job that was already running
             self.prev, self.active = state, state in ACTIVE
             return []
@@ -64,11 +68,16 @@ class JobEvents:
         return [self._payload(n, st) for n in names]
 
     def _payload(self, name: str, st: dict[str, Any]) -> dict[str, Any]:
+        ended = name in ("finished", "cancelled", "failed")
+        snap = self.snap if ended else {}
         out = {
             "event": name, "state": st.get("state"), "printer": st.get("name", ""), "file": self.file,
-            "progress": st.get("progress", 0), "layer": st.get("layer", 0), "total_layers": st.get("total_layers", 0),
-            "elapsed_s": st.get("elapsed_s", 0), "time": int(time.time()),
+            "progress": st.get("progress") or snap.get("progress", 0), "layer": st.get("layer") or snap.get("layer", 0),
+            "total_layers": st.get("total_layers") or snap.get("total_layers", 0),
+            "elapsed_s": st.get("elapsed_s") or snap.get("elapsed_s", 0), "time": int(time.time()),
         }
+        if ended:
+            out["filament_g"] = snap.get("filament_g") or (st.get("filament") or {}).get("weight_g", 0)
         if name == "failed":
             out["error_code"] = st.get("error_code", "")
         return out

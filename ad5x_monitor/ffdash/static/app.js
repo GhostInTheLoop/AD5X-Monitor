@@ -44,8 +44,8 @@ function toast(msg, isErr) {
   clearTimeout(toast._t); toast._t = setTimeout(() => { t.hidden = true; }, isErr ? 6000 : 2500);
 }
 
-async function act(path, body, okMsg) {
-  try { await api(path, body); if (okMsg) toast(okMsg); refreshSoon(); }
+async function act(path, body, okMsg, method) {
+  try { await api(path, body, method); if (okMsg) toast(okMsg); refreshSoon(); }
   catch (e) { if (e.status !== 401) toast(e.message, true); }
 }
 
@@ -149,9 +149,21 @@ function render(st) {
   renderKv(st);
   const led = $("led");
   if (document.activeElement !== led) led.checked = !!st.led;
+  const live = st.state === "printing";
   const sp = $("speed");
   if (document.activeElement !== sp) { sp.value = st.speed_adjust || 100; $("speed-out").textContent = `${sp.value}%`; }
-  sp.disabled = st.state !== "printing";
+  for (const [id, val] of [["fan-cooling", st.fans.cooling], ["fan-chamber", st.fans.chamber]]) {
+    const el = $(id);
+    if (document.activeElement !== el) { el.value = val || 0; $(id + "-out").textContent = `${el.value}%`; }
+    el.disabled = !live;
+  }
+  sp.disabled = !live;
+  $("tune-note").hidden = live;
+  const idle = ["ready", "completed", "cancelled"].includes(st.state);
+  for (const b of document.querySelectorAll("#presets button, #cooldown")) b.disabled = !idle;
+  // A job just ended: the server records it on its next poll, so look again shortly.
+  if (state.lastState !== undefined && state.lastState !== st.state && ["completed", "cancelled", "error"].includes(st.state)) setTimeout(loadHistory, 7000);
+  state.lastState = st.state;
   setupCamera(st);
 }
 
@@ -246,11 +258,13 @@ function drawChart(hist) {
       const field = dashed ? `${key}_target` : key;
       if (dashed && key === "chamber") continue;
       ctx.beginPath(); ctx.strokeStyle = col(cssVar); ctx.lineWidth = dashed ? 1 : 2; ctx.setLineDash(dashed ? [4, 4] : []);
-      let started = false;
+      let started = false, last = null;
       for (const p of hist) {
         const v = p[field];
         if (v == null) continue;
+        if (started && p.t - last > 45) started = false; // a gap (e.g. the add-on was restarted): do not join across it
         started ? ctx.lineTo(X(p.t), Y(v)) : (ctx.moveTo(X(p.t), Y(v)), (started = true));
+        last = p.t;
       }
       ctx.stroke();
     }
@@ -399,6 +413,43 @@ async function startPrintFlow(f) {
   await act("api/print", { file: f.name, leveling: level.checked, confirm: true, mapping }, "Print started");
 }
 
+// ------------------------------------------------------------ presets, fans, history
+function buildPresets() {
+  const box = $("presets"); box.replaceChildren();
+  for (const [name, t] of Object.entries(state.cfg.presets || {})) {
+    box.append(h("button", { class: "btn small", type: "button", text: name, title: `Nozzle ${t.nozzle}°C, bed ${t.bed}°C`,
+      onclick: () => act("api/preheat", { preset: name }, `Preheating for ${name}`) }));
+  }
+}
+
+for (const [id, fan] of [["fan-cooling", "cooling"], ["fan-chamber", "chamber"]]) {
+  $(id).addEventListener("input", (e) => { $(id + "-out").textContent = `${e.target.value}%`; });
+  $(id).addEventListener("change", (e) => act("api/fan", { fan, percent: parseInt(e.target.value, 10) }, "Fan set"));
+}
+$("cooldown").addEventListener("click", () => act("api/cooldown", {}, "Cooling down"));
+
+const RESULT_CLASS = { finished: "pill-on", cancelled: "pill-warn", failed: "pill-off" };
+async function loadHistory() {
+  let data; try { data = await api("api/prints?limit=25"); } catch (_) { return; }
+  const t = data.totals;
+  $("hist-summary").textContent = t.count ? `${t.count} print${t.count === 1 ? "" : "s"} · ${t.finished} finished · ${t.hours} h · ${t.filament_g} g filament (estimates)` : "No prints recorded yet.";
+  $("hist-clear").disabled = !t.count;
+  const list = $("history"); list.replaceChildren();
+  for (const r of data.items) {
+    list.append(h("li", {},
+      h("span", { class: "when", text: new Date(r.ended * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) }),
+      h("div", { class: "meta" }, h("div", { class: "name", text: r.file || "(unknown file)", title: r.file }),
+        r.error_code ? h("div", { class: "muted", text: `error ${r.error_code}` }) : null),
+      h("span", { class: "pill " + (RESULT_CLASS[r.result] || ""), text: r.result }),
+      h("span", { class: "stats", text: [fmtDur(r.duration_s), r.filament_g ? `${Number(r.filament_g).toFixed(1)} g` : null].filter(Boolean).join(" · ") })));
+  }
+}
+$("hist-clear").addEventListener("click", async () => {
+  if (await confirmDialog("Clear print history?", h("p", { text: "This removes the recorded list of past prints. It does not affect the printer." }), "Clear", true)) {
+    await act("api/prints", undefined, "History cleared", "DELETE"); loadHistory();
+  }
+});
+
 // ------------------------------------------------------------ polling
 async function refreshStatus() {
   try { render(await api("api/status")); state.lastStatusOk = Date.now(); }
@@ -417,8 +468,9 @@ async function start() {
   $("temp-form").dataset.max = JSON.stringify(state.cfg.limits);
   const sp = $("speed"); sp.min = state.cfg.limits.speed[0]; sp.max = state.cfg.limits.speed[1];
   temp.max = state.cfg.limits.nozzle;
-  await Promise.all([refreshStatus(), refreshHistory(), loadFiles()]);
-  state.timers.push(setInterval(refreshStatus, 2000), setInterval(refreshHistory, 10000));
+  buildPresets();
+  await Promise.all([refreshStatus(), refreshHistory(), loadFiles(), loadHistory()]);
+  state.timers.push(setInterval(refreshStatus, 2000), setInterval(refreshHistory, 10000), setInterval(loadHistory, 60000));
 }
 
 // ------------------------------------------------------------ controls

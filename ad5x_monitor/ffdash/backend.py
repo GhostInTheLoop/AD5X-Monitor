@@ -18,7 +18,9 @@ from typing import Any, Protocol
 from urllib.parse import urlparse
 
 from .config import Settings
-from .events import JobEvents, Notifier
+from .events import Notifier
+from .jobs import JobTracker
+from .store import DataStore
 
 log = logging.getLogger("ffdash.backend")
 
@@ -49,6 +51,9 @@ class Backend(Protocol):
     async def set_temp(self, target: str, value: int) -> bool: ...
     async def start_print(self, name: str, leveling: bool, mapping: dict[int, int]) -> bool: ...
     async def configure_slot(self, slot: int, material: str, color: str) -> bool: ...
+    async def set_fan(self, fan: str, percent: int) -> bool: ...
+    def prints(self, limit: int = 50) -> dict[str, Any]: ...
+    def clear_prints(self) -> None: ...
     async def upload(self, path: str, start: bool, leveling: bool, tools: list[dict[str, Any]], mapping: dict[int, int]) -> bool: ...
 
 
@@ -74,11 +79,12 @@ class RealBackend:
         self._task: asyncio.Task | None = None
         self._status: dict[str, Any] = {"connected": False, "error": "Connecting...", "state": "unknown"}
         self._raw: Any = None
-        self._history: deque[dict[str, Any]] = deque(maxlen=HISTORY_LEN)
+        self._store = DataStore(settings.data_dir or None)
+        self._history: deque[dict[str, Any]] = deque(self._store.load_history(), maxlen=HISTORY_LEN)
+        self._last_save = 0.0
         self._files_cache: list[dict[str, Any]] = []
         self._wake = asyncio.Event()
-        self._events = JobEvents()
-        self._notifier = Notifier(settings.webhook_url)
+        self._jobs = JobTracker(Notifier(settings.webhook_url), self._store)
         self._link_up = False   # currently talking to the printer
         self._was_up = False    # has ever talked to the printer
         self._fails = 0
@@ -92,6 +98,7 @@ class RealBackend:
         if self._task:
             self._task.cancel()
             await asyncio.gather(self._task, return_exceptions=True)
+        self._store.save_history(list(self._history))
         await self._close_client()
 
     async def _close_client(self) -> None:
@@ -154,9 +161,7 @@ class RealBackend:
                 delay = min(delay * 2, 30.0)
 
     def _emit(self, st: dict[str, Any]) -> None:
-        for ev in self._events.feed(st):
-            if self._notifier.enabled:
-                asyncio.create_task(self._notifier.send(ev))
+        self._jobs.process(st)
 
     def _on_success(self, st: dict[str, Any]) -> None:
         """Log connection transitions once, instead of every poll."""
@@ -225,6 +230,9 @@ class RealBackend:
                 "progress": st["progress"],
             }
         )
+        if time.time() - self._last_save > 60:  # persist about once a minute, so a restart keeps the chart
+            self._last_save = time.time()
+            self._store.save_history(list(self._history))
 
     @staticmethod
     def _sanitize(i: Any) -> dict[str, Any]:
@@ -303,6 +311,12 @@ class RealBackend:
 
     def history(self) -> list[dict[str, Any]]:
         return list(self._history)
+
+    def prints(self, limit: int = 50) -> dict[str, Any]:
+        return self._store.prints(limit)
+
+    def clear_prints(self) -> None:
+        self._store.clear_prints()
 
     async def files(self) -> list[dict[str, Any]]:
         c = self._client
@@ -391,6 +405,9 @@ class RealBackend:
 
     async def set_speed(self, percent: int) -> bool:
         return await self._printer_ctl(print_speed=percent)
+
+    async def set_fan(self, fan: str, percent: int) -> bool:
+        return await self._printer_ctl(**{"cooling_fan_speed" if fan == "cooling" else "chamber_fan_speed": percent})
 
     async def set_temp(self, target: str, value: int) -> bool:
         tc = self._need_client().temp_control
@@ -499,7 +516,7 @@ class MockBackend:
         self.s = settings
         self._t0 = time.time()
         self._task: asyncio.Task | None = None
-        self._history: deque[dict[str, Any]] = deque(maxlen=HISTORY_LEN)
+        self._history: deque[dict[str, Any]] = deque(self._store_history(settings), maxlen=HISTORY_LEN)
         self.state = "printing"
         self.progress = 0.42
         self.file = "benchy_4color.gcode"
@@ -511,8 +528,9 @@ class MockBackend:
         self.speed = 100
         self.total_layers = 240
         self.calls: list[tuple] = []
-        self._events = JobEvents()
-        self._notifier = Notifier(settings.webhook_url)
+        self._store = DataStore(settings.data_dir or None)
+        self._jobs = JobTracker(Notifier(settings.webhook_url), self._store)
+        self.fans = {"cooling": 100, "chamber": 0}
         self.slots = [
             {"id": 1, "name": "PLA", "color": "#e5483d", "has_filament": True},
             {"id": 2, "name": "PLA", "color": "#2f7de1", "has_filament": True},
@@ -526,6 +544,10 @@ class MockBackend:
             {"name": "phone_stand <b>test</b>.gcode", "print_time_s": 9000, "weight_g": 38.0, "multicolor": False, "tools": []},
         ]
 
+    @staticmethod
+    def _store_history(settings: Settings) -> list[dict[str, Any]]:
+        return DataStore(settings.data_dir or None).load_history()
+
     async def start(self) -> None:
         self._task = asyncio.create_task(self._tick(), name="mock-tick")
 
@@ -533,14 +555,24 @@ class MockBackend:
         if self._task:
             self._task.cancel()
             await asyncio.gather(self._task, return_exceptions=True)
+        self._store.save_history(list(self._history))
+
+    def prints(self, limit: int = 50) -> dict[str, Any]:
+        return self._store.prints(limit)
+
+    def clear_prints(self) -> None:
+        self._store.clear_prints()
+
+    async def set_fan(self, fan: str, percent: int) -> bool:
+        self.calls.append(("fan", fan, percent))
+        self.fans[fan] = percent
+        return True
 
     async def _tick(self) -> None:
         while True:
             self._step(self.s.poll_seconds)
             st = self.status()
-            for ev in self._events.feed(st):
-                if self._notifier.enabled:
-                    asyncio.create_task(self._notifier.send(ev))
+            self._jobs.process(st)
             t = st["temps"]
             self._history.append(
                 {"t": int(time.time()), "nozzle": t["nozzle"]["current"], "nozzle_target": t["nozzle"]["target"],
@@ -571,7 +603,7 @@ class MockBackend:
             "eta": "00:52", "speed_adjust": self.speed, "z_offset": 0.0,
             "temps": {"nozzle": {"current": round(self.nozzle, 1), "target": self.nozzle_t},
                       "bed": {"current": round(self.bed, 1), "target": self.bed_t}, "chamber": None},
-            "fans": {"cooling": 100, "chamber": 0, "external_on": False, "internal_on": False},
+            "fans": {**self.fans, "external_on": False, "internal_on": False},
             "led": self.led, "door_open": None, "tvoc": None,
             "filament": {"type": "PLA", "weight_g": 9.1},
             "station": {"current_slot": 1, "loading_slot": 0, "slots": self.slots},

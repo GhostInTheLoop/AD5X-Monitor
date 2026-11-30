@@ -55,6 +55,8 @@ class Settings:
     # Optional webhook that receives print alerts (started, paused, finished, ...).
     webhook_url: str = ""
     max_upload_mb: int = 250
+    # Where history and the print log are kept (the add-on's /data). Empty: print log in memory only.
+    data_dir: str = ""
 
     @property
     def auth_required(self) -> bool:
@@ -84,6 +86,7 @@ class Settings:
             scan_network=e.get("FF_SCAN_NETWORK", "").strip(),
             webhook_url=e.get("FF_WEBHOOK_URL", "").strip(),
             max_upload_mb=max(1, min(2000, int(e.get("FF_MAX_UPLOAD_MB", "250")))),
+            data_dir=e.get("FF_DATA_DIR", "").strip(),
         )
         s.validate(insecure_ok=_flag(e.get("FF_INSECURE_ALLOW_NO_AUTH")))
         return s
