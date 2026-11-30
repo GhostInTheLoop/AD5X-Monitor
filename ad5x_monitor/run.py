@@ -39,19 +39,43 @@ def env_from_options(opts: dict) -> dict[str, str]:
         "FF_POLL_SECONDS": str(opts.get("poll_seconds", 5)),
         "FF_MAX_NOZZLE": str(opts.get("max_nozzle", 280)),
         "FF_MAX_BED": str(opts.get("max_bed", 110)),
-        "FF_DATA_DIR": os.environ.get("FF_DATA_DIR", "/data"),
+        "FF_DATA_DIR": os.environ.get("FF_DATA_DIR", "/data/ffdash"),
         "FF_INGRESS": "1",
         "FF_BIND": "0.0.0.0",
         "FF_PORT": "8787",
     }
 
 
+NOBODY = 65534
+
+
+def prepare_data_dir(path: str) -> bool:
+    """Create the data folder and hand it to the unprivileged user the server will run as.
+
+    /data belongs to root, so a server running as 'nobody' could not save anything there (and used to fail silently).
+    Links are never followed, so a link planted in the folder cannot redirect the ownership change elsewhere.
+    """
+    if not path:
+        return True
+    try:
+        os.makedirs(path, mode=0o700, exist_ok=True)
+        if os.geteuid() == 0:
+            for root, dirs, files in os.walk(path):
+                for name in [root, *(os.path.join(root, n) for n in dirs + files)]:
+                    os.chown(name, NOBODY, NOBODY, follow_symlinks=False)
+        os.chmod(path, 0o700)
+        return True
+    except OSError as err:
+        print(f"Could not prepare the data folder {path}: {err.__class__.__name__}", file=sys.stderr)
+        return False
+
+
 def drop_privileges() -> None:
     """Options are root-only; once read, the server itself runs as 'nobody'."""
     if os.geteuid() == 0:
         os.setgroups([])
-        os.setgid(65534)
-        os.setuid(65534)
+        os.setgid(NOBODY)
+        os.setuid(NOBODY)
 
 
 def main() -> None:
@@ -60,7 +84,10 @@ def main() -> None:
     except (OSError, ValueError) as err:
         sys.exit(f"Cannot read add-on options: {err.__class__.__name__}")
     os.environ.update(env_from_options(opts))
-    drop_privileges()
+    if prepare_data_dir(os.environ.get("FF_DATA_DIR", "")):
+        drop_privileges()
+    else:                                    # better a less restricted server than losing the data silently
+        print("Staying as root so that your data can still be saved.", file=sys.stderr)
     from ffdash.__main__ import main as run_app
 
     run_app()

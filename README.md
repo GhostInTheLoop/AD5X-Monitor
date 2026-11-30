@@ -66,7 +66,7 @@ Prefer putting it behind a VPN or a reverse proxy with HTTPS. Do not expose it t
 | `FF_CHECK_CODE` | required | the printer's LAN-mode check code |
 | `FF_HOST`, `FF_SERIAL` | optional | printer address and serial number; when empty the printer is found on the network |
 | `FF_WEBHOOK_URL` | none | http(s) URL that receives print alerts as JSON |
-| `FF_DATA_DIR` | none | folder for the saved chart and print history (add-on: `/data`); without it history lives in memory |
+| `FF_DATA_DIR` | none | folder for the saved chart, print history, drawings and spools (add-on: `/data/ffdash`); without it they live in memory only |
 | `FF_COOLED_BELOW` / `FF_STALL_MINUTES` | `40` / `20` | bed temperature (C) for the "cooled" alert; minutes without progress for the "stalled" alert |
 | `FF_SPOOL_LOW_G` | `50` | grams at or below which a spool counts as low for the "spool_low" alert (0 = off) |
 | `FF_MAX_UPLOAD_MB` | `250` | largest file accepted by Upload |

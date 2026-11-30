@@ -21,7 +21,7 @@ from .config import Settings
 from .events import Notifier
 from .jobs import JobTracker
 from .spools import SpoolStore
-from .store import DataStore
+from .store import DataStore, StorageHealth
 
 log = logging.getLogger("ffdash.backend")
 
@@ -37,6 +37,7 @@ class CommandError(Exception):
 class Backend(Protocol):
     camera_url: str
     spools: SpoolStore
+    health: StorageHealth
 
     async def start(self) -> None: ...
     async def stop(self) -> None: ...
@@ -84,8 +85,9 @@ class RealBackend:
         self._task: asyncio.Task | None = None
         self._status: dict[str, Any] = {"connected": False, "error": "Connecting...", "state": "unknown"}
         self._raw: Any = None
-        self._store = DataStore(settings.data_dir or None)
-        self.spools = SpoolStore(settings.data_dir or None, settings.spool_low_g)
+        self.health = StorageHealth(bool(settings.data_dir))
+        self._store = DataStore(settings.data_dir or None, health=self.health)
+        self.spools = SpoolStore(settings.data_dir or None, settings.spool_low_g, health=self.health)
         self._history: deque[dict[str, Any]] = deque(self._store.load_history(), maxlen=HISTORY_LEN)
         self._last_save = 0.0
         self._files_cache: list[dict[str, Any]] = []
@@ -545,8 +547,9 @@ class MockBackend:
         self.speed = 100
         self.total_layers = 240
         self.calls: list[tuple] = []
-        self._store = DataStore(settings.data_dir or None)
-        self.spools = SpoolStore(settings.data_dir or None, settings.spool_low_g)
+        self.health = StorageHealth(bool(settings.data_dir))
+        self._store = DataStore(settings.data_dir or None, health=self.health)
+        self.spools = SpoolStore(settings.data_dir or None, settings.spool_low_g, health=self.health)
         self._jobs = JobTracker(Notifier(settings.webhook_url), self._store, settings.cooled_below, settings.stall_minutes, spools=self.spools)
         self.fans = {"cooling": 100, "chamber": 0}
         self._layer_cache: dict[str, int] = {}

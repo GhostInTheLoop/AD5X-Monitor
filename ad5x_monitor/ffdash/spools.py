@@ -27,6 +27,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
+from .store import StorageHealth
+
 log = logging.getLogger("ffdash.spools")
 
 MAX_SPOOLS = 300
@@ -123,8 +125,9 @@ def clean_fields(data: dict[str, Any], partial: bool) -> dict[str, Any]:
 
 
 class SpoolStore:
-    def __init__(self, directory: Path | str | None, low_g: float = 50.0) -> None:
+    def __init__(self, directory: Path | str | None, low_g: float = 50.0, health: StorageHealth | None = None) -> None:
         self.path = Path(directory) / "spools.json" if directory else None
+        self.health = health or StorageHealth(bool(directory))
         self.low_g = low_g
         self._lock = threading.RLock()
         self.spools: dict[str, dict[str, Any]] = {}
@@ -132,8 +135,13 @@ class SpoolStore:
         self.plan: dict[str, Any] | None = None        # set when a print is started from the panel
         self.active: dict[str, Any] | None = None      # the plan of the print that is running
         if self.path:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            self._load()
+            try:
+                self.path.parent.mkdir(parents=True, exist_ok=True)
+            except OSError as err:           # keep running from memory, but say so
+                self.health.failed("the data folder cannot be created", err)
+                self.path = None
+            else:
+                self._load()
 
     # ------------------------------------------------------------ persistence
     def _load(self) -> None:
@@ -180,8 +188,9 @@ class SpoolStore:
                 fh.write(payload)
             os.chmod(tmp, 0o600)
             os.replace(tmp, self.path)
+            self.health.ok()
         except OSError as err:
-            log.warning("Could not save the spools: %s", err.__class__.__name__)
+            self.health.failed("the spools could not be saved", err)
 
     # ------------------------------------------------------------ CRUD
     def view(self) -> dict[str, Any]:
