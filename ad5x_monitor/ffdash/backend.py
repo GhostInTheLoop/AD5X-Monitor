@@ -46,6 +46,7 @@ class Backend(Protocol):
     async def set_speed(self, percent: int) -> bool: ...
     async def set_temp(self, target: str, value: int) -> bool: ...
     async def start_print(self, name: str, leveling: bool, mapping: dict[int, int]) -> bool: ...
+    async def configure_slot(self, slot: int, material: str, color: str) -> bool: ...
 
 
 def sniff_image_type(data: bytes) -> str:
@@ -372,6 +373,12 @@ class RealBackend:
             ok = await (tc.set_bed_temp(value) if value else tc.cancel_bed_temp())
         return await self._done(ok)
 
+    async def configure_slot(self, slot: int, material: str, color: str) -> bool:
+        """Set a material-station slot's material and color label. Moves no filament."""
+        if not self._status.get("station"):
+            raise CommandError("This printer has no material station")
+        return await self._done(await self._need_client().control.configure_slot(slot, material, color))
+
     async def start_print(self, name: str, leveling: bool, mapping: dict[int, int]) -> bool:
         from flashforge.models import AD5XLocalJobParams, AD5XMaterialMapping, AD5XSingleColorJobParams
 
@@ -566,6 +573,12 @@ class MockBackend:
     async def set_temp(self, target: str, value: int) -> bool:
         self.calls.append(("temp", target, value))
         setattr(self, "nozzle_t" if target == "nozzle" else "bed_t", float(value))
+        return True
+
+    async def configure_slot(self, slot: int, material: str, color: str) -> bool:
+        self.calls.append(("slot", slot, material, color))
+        s = next(x for x in self.slots if x["id"] == slot)
+        s["name"], s["color"] = material, color
         return True
 
     async def start_print(self, name: str, leveling: bool, mapping: dict[int, int]) -> bool:

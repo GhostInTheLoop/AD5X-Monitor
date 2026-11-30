@@ -161,11 +161,33 @@ function renderSlots(st) {
     for (const s of stn.slots) {
       const sw = h("span", { class: "swatch" + (s.has_filament ? "" : " empty"), title: s.color || "empty" });
       if (s.has_filament && SAFE_COLOR.test(s.color)) sw.style.background = s.color;
-      box.append(h("div", { class: "slot" + (s.id === stn.current_slot ? " active" : "") }, sw,
-        h("div", {}, h("div", { class: "v", text: `Slot ${s.id}` }), h("div", { class: "muted", text: s.has_filament ? (s.name || "filament") : "empty" }))));
+      const editable = !state.cfg.read_only;
+      const slotEl = h("div", { class: "slot" + (s.id === stn.current_slot ? " active" : "") + (editable ? " editable" : ""),
+        title: editable ? "Edit material and color" : null, role: editable ? "button" : null, tabindex: editable ? "0" : null }, sw,
+        h("div", {}, h("div", { class: "v", text: `Slot ${s.id}` }), h("div", { class: "muted", text: s.has_filament ? (s.name || "filament") : "empty" })));
+      if (editable) {
+        const open = () => editSlot(s);
+        slotEl.addEventListener("click", open);
+        slotEl.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } });
+      }
+      box.append(slotEl);
     }
   }
   $("fil-line").textContent = st.filament.type && st.filament.weight_g > 0 ? `Used so far (est.): ${st.filament.type} · ${st.filament.weight_g} g` : "";
+}
+
+const MATERIALS = ["PLA", "PLA-CF", "PLA Silk", "PETG", "PETG-CF", "ABS", "ASA", "TPU", "PVA", "HIPS", "PC", "PA", "PA-CF"];
+
+async function editSlot(s) {
+  const st = state.status;
+  if (st && ["heating", "calibrating", "printing", "paused", "pausing"].includes(st.state)) { toast("Slots cannot be edited during a print", true); return; }
+  const mat = h("input", { type: "text", id: "slot-mat", maxlength: "16", value: s.name || "PLA", list: "slot-mats", autocomplete: "off", "aria-label": "Material" });
+  const list = h("datalist", { id: "slot-mats" }, MATERIALS.map((m) => h("option", { value: m })));
+  const col = h("input", { type: "color", id: "slot-col", value: SAFE_COLOR.test(s.color) && s.color.length === 7 ? s.color : "#808080", "aria-label": "Color" });
+  const body = h("div", {}, h("p", { class: "muted", text: "Changes the label shown on the printer and used to match colors. It does not move any filament." }),
+    h("div", { class: "map" }, h("span", { text: "Material" }), mat, h("span", { text: "Color" }), col), list);
+  if (!(await confirmDialog(`Edit slot ${s.id}`, body, "Save"))) return;
+  await act(`api/slots/${s.id}`, { material: mat.value.trim(), color: col.value }, `Slot ${s.id} updated`);
 }
 
 function renderKv(st) {

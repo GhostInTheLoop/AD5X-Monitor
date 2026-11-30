@@ -33,6 +33,11 @@ If more than one printer answers, set the IP address or serial number to choose.
 is to enter the printer's IP address and serial number yourself** (both are on the printer's LAN Mode and
 network screens); discovery is only a convenience.
 
+## Editing filament slots
+Click a slot in the **Filament** card to change its material and color label (AD5X and other printers with a
+material station). This only changes the label shown on the printer and used to match colors; it never moves
+filament. It is refused while a print is active and in read-only mode.
+
 ## Print alerts
 The add-on can tell Home Assistant when a print **starts, pauses, resumes, finishes, is cancelled or fails**.
 It does this with a Home Assistant *webhook*: it posts one small JSON message to a URL you choose, so it needs

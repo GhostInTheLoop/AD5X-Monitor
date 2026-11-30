@@ -16,6 +16,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from .events import ACTIVE
 from .backend import IDLE_STATES, Backend, CommandError, make_backend, sniff_image_type
 from .config import Settings, is_loopback
 
@@ -89,6 +90,11 @@ class SpeedBody(BaseModel):
 class TempBody(BaseModel):
     target: str = Field(pattern="^(nozzle|bed)$")
     value: int
+
+
+class SlotBody(BaseModel):
+    material: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9 +._-]{0,15}$")
+    color: str = Field(pattern=r"^#[0-9a-fA-F]{6}$")
 
 
 class PrintBody(BaseModel):
@@ -316,6 +322,18 @@ def create_app(settings: Settings, backend: Backend | None = None) -> FastAPI:
         if not 0 <= body.value <= limit:
             raise HTTPException(422, f"{body.target} target must be 0-{limit} C")
         return await run(backend.set_temp(body.target, body.value))
+
+    @app.post("/api/slots/{slot}")
+    async def edit_slot(slot: int, body: SlotBody, request: Request):
+        need_control(request, f"edit-slot {slot} {body.material} {body.color}")
+        if not 1 <= slot <= 4:
+            raise HTTPException(422, "Slot must be 1-4")
+        st = backend.status()
+        if not st.get("station"):
+            raise HTTPException(409, "This printer has no material station")
+        if st.get("state") in ACTIVE:
+            raise HTTPException(409, "Slots cannot be edited during a print")
+        return await run(backend.configure_slot(slot, body.material, body.color.upper()))
 
     @app.post("/api/print")
     async def start_print(body: PrintBody, request: Request):
