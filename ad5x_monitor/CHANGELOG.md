@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.2.2
+- Add an icon and logo for the add-on store.
+
 ## 0.2.1
 - With a printer IP set and no serial number, the serial is now read over the printer's TCP control port
   (8899), which works from the add-on container. Previously this relied on UDP discovery, which some printers
