@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.1
+- Fix: the **3D / Top / Model** buttons were shown for every print, even ones with no drawing (where they did
+  nothing), and an empty preview box with buttons was shown while the printer was idle. A CSS rule was overriding
+  the page's "hidden" setting. The buttons now only appear when a drawing exists.
+- A short hint explains that the 3D view is available for files sent with Upload.
+- The thumbnail's dimming is lighter, with a line marking the current layer.
+
 ## 0.5.0
 - **See what is printed without a camera.** The job card can show a 3D or top-down drawing of the toolpath so far
   (finished layers in your filament colors, the rest as a faint outline) for files sent through Upload, or the

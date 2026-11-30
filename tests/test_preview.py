@@ -161,3 +161,11 @@ def test_page_wiring_for_the_preview():
     for sink in (".innerHTML", ".outerHTML", "insertAdjacentHTML", "document.write", "eval(", "new Function"):
         assert sink not in js, sink                                   # printer/file-supplied text is never inserted as HTML
     assert ".thumb-mask" in css and ".view-switch" in css
+
+
+def test_the_hidden_attribute_always_wins_over_display_rules():
+    """`.view-switch`/`.job-media` set `display:`, which silently defeats `hidden` unless this rule exists."""
+    from pathlib import Path
+
+    css = (Path(__file__).parent.parent / "ad5x_monitor/ffdash/static/style.css").read_text()
+    assert "[hidden] { display: none !important; }" in css
