@@ -20,6 +20,7 @@ from urllib.parse import urlparse
 from .config import Settings
 from .events import Notifier
 from .jobs import JobTracker
+from .spools import SpoolStore
 from .store import DataStore
 
 log = logging.getLogger("ffdash.backend")
@@ -35,6 +36,7 @@ class CommandError(Exception):
 
 class Backend(Protocol):
     camera_url: str
+    spools: SpoolStore
 
     async def start(self) -> None: ...
     async def stop(self) -> None: ...
@@ -83,11 +85,12 @@ class RealBackend:
         self._status: dict[str, Any] = {"connected": False, "error": "Connecting...", "state": "unknown"}
         self._raw: Any = None
         self._store = DataStore(settings.data_dir or None)
+        self.spools = SpoolStore(settings.data_dir or None, settings.spool_low_g)
         self._history: deque[dict[str, Any]] = deque(self._store.load_history(), maxlen=HISTORY_LEN)
         self._last_save = 0.0
         self._files_cache: list[dict[str, Any]] = []
         self._wake = asyncio.Event()
-        self._jobs = JobTracker(Notifier(settings.webhook_url), self._store, settings.cooled_below, settings.stall_minutes)
+        self._jobs = JobTracker(Notifier(settings.webhook_url), self._store, settings.cooled_below, settings.stall_minutes, spools=self.spools)
         self._link_up = False   # currently talking to the printer
         self._was_up = False    # has ever talked to the printer
         self._fails = 0
@@ -346,7 +349,8 @@ class RealBackend:
                     "weight_g": e.total_filament_weight,
                     "multicolor": bool(e.use_matl_station),
                     "tools": [
-                        {"tool_id": t.tool_id, "color": t.material_color, "material": t.material_name, "slot_id": t.slot_id}
+                        {"tool_id": t.tool_id, "color": t.material_color, "material": t.material_name, "slot_id": t.slot_id,
+                         "weight_g": t.filament_weight}
                         for t in (e.gcode_tool_datas or [])
                     ],
                 }
@@ -542,7 +546,8 @@ class MockBackend:
         self.total_layers = 240
         self.calls: list[tuple] = []
         self._store = DataStore(settings.data_dir or None)
-        self._jobs = JobTracker(Notifier(settings.webhook_url), self._store, settings.cooled_below, settings.stall_minutes)
+        self.spools = SpoolStore(settings.data_dir or None, settings.spool_low_g)
+        self._jobs = JobTracker(Notifier(settings.webhook_url), self._store, settings.cooled_below, settings.stall_minutes, spools=self.spools)
         self.fans = {"cooling": 100, "chamber": 0}
         self._layer_cache: dict[str, int] = {}
         self.slots = [
@@ -553,7 +558,7 @@ class MockBackend:
         ]
         self._files = [
             {"name": "benchy_4color.gcode", "print_time_s": 5400, "weight_g": 21.5, "multicolor": True,
-             "tools": [{"tool_id": 0, "color": "#ff0000", "material": "PLA", "slot_id": 1}, {"tool_id": 1, "color": "#0000ff", "material": "PLA", "slot_id": 2}]},
+             "tools": [{"tool_id": 0, "color": "#ff0000", "material": "PLA", "slot_id": 1, "weight_g": 12.5}, {"tool_id": 1, "color": "#0000ff", "material": "PLA", "slot_id": 2, "weight_g": 9.0}]},
             {"name": "calibration_cube.gcode", "print_time_s": 1500, "weight_g": 6.0, "multicolor": False, "tools": []},
             {"name": "phone_stand <b>test</b>.gcode", "print_time_s": 9000, "weight_g": 38.0, "multicolor": False, "tools": []},
         ]

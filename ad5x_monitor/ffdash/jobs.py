@@ -6,6 +6,7 @@ import time
 from typing import Any
 
 from .events import ENDED, JobEvents, Notifier
+from .spools import SpoolStore
 from .store import DataStore
 
 END_RESULT = {"finished": "finished", "cancelled": "cancelled", "failed": "failed"}
@@ -13,7 +14,8 @@ END_RESULT = {"finished": "finished", "cancelled": "cancelled", "failed": "faile
 
 class JobTracker:
     def __init__(self, notifier: Notifier, store: DataStore, cooled_below: float = 40.0, stall_minutes: float = 20.0,
-                 offline_after: float = 120.0) -> None:
+                 offline_after: float = 120.0, spools: SpoolStore | None = None) -> None:
+        self.spools = spools
         self.events = JobEvents(cooled_below, stall_minutes)
         self.notifier, self.store, self.offline_after = notifier, store, offline_after
         self.lost_since: float | None = None
@@ -43,6 +45,16 @@ class JobTracker:
             self._dispatch(self.events.make("offline", minutes=int((now - self.lost_since) // 60)))
 
     def _dispatch(self, ev: dict[str, Any]) -> None:
+        follow_ups: list[dict[str, Any]] = []
+        if ev["event"] == "started" and self.spools:
+            self.spools.bind(ev.get("file", ""))
+        if ev["event"] in ENDED and self.spools:
+            result = self.spools.apply_end(END_RESULT[ev["event"]], ev.get("progress", 0), ev.get("filament_g", 0),
+                                           self.events.last_slot, ev.get("file", ""))
+            for spool in result["low"]:                       # a spool just ran low: say so once, after the print's own alert
+                label = (spool["name"] or f"{spool['brand']} {spool['material']}").strip()
+                follow_ups.append(self.events.make("spool_low", None, spool=label, slot=spool["slot"], material=spool["material"],
+                                                   color=spool["color"], remaining_g=spool["remaining_g"], threshold_g=self.spools.low_g))
         if ev["event"] in ENDED:
             dur = int(ev.get("elapsed_s") or 0)
             rec = {
@@ -53,5 +65,10 @@ class JobTracker:
             if ev["event"] == "failed":
                 rec["error_code"] = ev.get("error_code", "")
             self.store.add_print(rec)
+        self._send(ev)
+        for extra in follow_ups:
+            self._send(extra)
+
+    def _send(self, ev: dict[str, Any]) -> None:
         if self.notifier.enabled:
             asyncio.create_task(self.notifier.send(ev))

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.0
+- **Built-in spool tracking**, so no separate Spoolman service is needed: record your spools, say which one is in
+  which slot, and the grams each print used are taken off automatically (estimates from the slicer's per-color grams,
+  or the printer's own estimate). The Filament card shows each slot's remaining grams.
+- The send and start dialogs warn when a spool has less filament than the file needs.
+- New `spool_low` alert and a **Low spool alert** option (default 50 g, 0 = off).
+- Export and import the spool list as JSON.
+
 ## 0.6.0
 - **More print alerts** (same webhook): `cooled` (bed below a temperature after a print ended: "safe to remove"),
   `runout` (the filament slot feeding the print is empty), `stalled` (no progress for a set time while printing),

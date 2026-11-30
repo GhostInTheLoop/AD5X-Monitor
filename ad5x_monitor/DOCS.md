@@ -17,6 +17,7 @@
 | Max nozzle / bed | Upper limits for temperature targets; set them for your printer |
 | Bed cooled alert | Temperature (°C) the bed must drop to after a print for the `cooled` alert (default 40) |
 | Stalled print alert | Minutes without progress before the `stalled` alert (default 20) |
+| Low spool alert | Grams at or below which the spool in use counts as low (default 50, 0 = off) |
 
 Start the add-on, then open **AD5X** in the sidebar.
 
@@ -50,6 +51,28 @@ Details and limits: G-code is read as plain text and never run, up to 80 MB and 
 files are thinned (every few layers, the true layer count is kept); arcs are drawn as curves; the drawing is used
 only if its layer count matches what the printer reports. The last 20 drawings are kept in the add-on's `/data`.
 Supports multi-color files; the drawing is a visual aid, not a measurement.
+
+## Spools (filament inventory)
+The **Spools** card is a small built-in filament inventory, so you do not need a separate spool-tracking service.
+
+- **Add spool** records the material, color, brand and how much was on it (the *full* weight) and how much is left.
+- Pick **In slot N** to say which spool is loaded in which material-station slot. The printer cannot tell which
+  physical spool is in a slot, so this is up to you. Each slot in the **Filament** card then shows that spool's
+  remaining grams, and a note appears if the spool's material differs from the slot's.
+- When a print ends, the grams it used are taken off the spool in each slot it used. For a print you started from
+  this panel (Upload, or **Print…** on a file in the list), the app knows how many grams each color uses (from the
+  sliced 3MF or the printer's file list) and which slot each color went to: a finished print uses the full amount,
+  a cancelled or failed one the part that was printed. For a print started any other way (from the printer or a
+  slicer) the slot mapping is unknown, so the printer's own "used so far" estimate is taken off the spool in the
+  slot that was feeding the print last. The send / start dialogs warn when a spool has less than the file needs.
+- All of this is an **estimate**. Use **Edit** to correct a spool's weight whenever you weigh it.
+- **Archive** keeps a finished spool's record without listing it as loaded; **Delete** removes it. **Export** and
+  **Import** move the list as a JSON file (this is the app's own format, not Spoolman's).
+- When a spool drops to the **Low spool alert** weight (default 50 g, 0 turns it off) a `spool_low` alert is sent
+  once (see Print alerts); it can warn again after you correct the weight.
+
+The inventory is stored in the add-on's own persistent `/data` (readable only by the add-on) and is removed if you
+uninstall the add-on. It tracks one printer and does not have a filament database, labels or an API.
 
 ## Print history
 Every print that ends (finished, cancelled or failed) is added to the **Print history** card: when, file, result,
@@ -105,6 +128,7 @@ it posts one small JSON message to a URL you choose, so it needs no access to Ho
 | `stalled` | the print says "printing" but neither progress nor layer has moved for **Stalled print alert** minutes (default 20) | `minutes` |
 | `offline` | the printer was unreachable for 2 minutes during a print | `minutes`, last known `progress` and `file` |
 | `reconnected` | it is reachable again after an `offline` alert | `minutes` |
+| `spool_low` | a print ended and the spool in use is at or below the **Low spool alert** weight | `spool`, `slot`, `material`, `color`, `remaining_g`, `threshold_g` |
 
 Every message also has `state`, `printer`, `file`, `progress`, `layer`, `total_layers`, `elapsed_s` and `time`.
 Each alert is sent once per occurrence. A print that is already running when the add-on starts is not announced,

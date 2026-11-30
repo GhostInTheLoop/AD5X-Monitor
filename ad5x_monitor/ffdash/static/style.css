@@ -107,3 +107,23 @@ dialog::backdrop { background: rgba(0,0,0,.5); }
 @media (prefers-reduced-motion: reduce) { .thumb-mask { transition: none; } }
 
 .media-hint { max-width: 168px; font-size: .75rem; line-height: 1.3; color: var(--muted); text-align: center; }
+
+.spool-list li { flex-wrap: wrap; }
+.spool-list li.archived { opacity: .55; }
+.spool-list .swatch { width: 30px; height: 30px; }
+.spool-main { flex: 1; min-width: 190px; }
+.spool-bar { height: 6px; background: var(--bar); border-radius: 99px; overflow: hidden; margin: 6px 0 2px; }
+.spool-bar > div { height: 100%; background: var(--ok); }
+.spool-bar.low > div { background: var(--warn); }
+.spool-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.spool-actions select { max-width: 120px; }
+.linklike { background: none; border: 0; padding: 0; font: inherit; color: var(--accent); cursor: pointer; text-decoration: underline; }
+.spool-foot { margin-top: 10px; font-size: .8rem; }
+.spool-foot a { color: var(--accent); }
+.usage-list { list-style: none; margin: 8px 0 0; padding: 0; font-size: .85rem; color: var(--muted); display: grid; gap: 2px; }
+.slot .spool-line { font-size: .75rem; color: var(--muted); }
+.slot .spool-line.low { color: var(--warn); font-weight: 600; }
+.needs { margin: 6px 0 0; font-size: .85rem; display: grid; gap: 2px; }
+.needs .short { color: var(--danger); font-weight: 600; }
+.field-grid { display: grid; grid-template-columns: auto 1fr; gap: 8px 12px; align-items: center; margin-top: 10px; }
+.field-grid input[type=text], .field-grid input[type=number] { width: 100%; }
