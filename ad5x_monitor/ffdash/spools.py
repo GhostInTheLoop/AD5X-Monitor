@@ -25,6 +25,7 @@ import threading
 import time
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 log = logging.getLogger("ffdash.spools")
 
@@ -36,7 +37,7 @@ _COLOR = re.compile(r"^#[0-9A-Fa-f]{6}$")
 _MATERIAL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 +._-]{0,15}$")
 _ID = re.compile(r"^[0-9a-f]{8}$")
 _CTRL = re.compile(r"[\x00-\x1f\x7f]")
-FIELDS = ("name", "brand", "material", "color", "initial_g", "remaining_g", "notes", "archived")
+FIELDS = ("name", "brand", "material", "color", "initial_g", "remaining_g", "notes", "archived", "purchase_url")
 
 
 class SpoolError(Exception):
@@ -53,6 +54,25 @@ def _text(value: Any, field: str, limit: int) -> str:
     value = value.strip()
     if len(value) > limit or _CTRL.search(value):
         raise SpoolError(f"{field} must be at most {limit} characters, without control characters")
+    return value
+
+
+def _url(value: Any) -> str:
+    """Where the spool was bought. Only a plain http(s) link is accepted (never javascript:, data:, file:, ...)."""
+    if not isinstance(value, str):
+        raise SpoolError("purchase_url must be text")
+    value = value.strip()
+    if value == "":
+        return ""
+    if len(value) > 300 or _CTRL.search(value) or " " in value:
+        raise SpoolError("purchase_url must be a link of at most 300 characters")
+    try:
+        u = urlparse(value)
+        host = u.hostname
+    except ValueError as err:
+        raise SpoolError("purchase_url is not a valid link") from err
+    if u.scheme not in ("http", "https") or not host or u.username or u.password:
+        raise SpoolError("purchase_url must be an http:// or https:// link without a user name or password")
     return value
 
 
@@ -76,6 +96,8 @@ def clean_fields(data: dict[str, Any], partial: bool) -> dict[str, Any]:
         out["brand"] = _text(data["brand"], "brand", 40)
     if "notes" in data:
         out["notes"] = _text(data["notes"], "notes", 200)
+    if "purchase_url" in data:
+        out["purchase_url"] = _url(data["purchase_url"])
     if "material" in data:
         m = _text(data["material"], "material", 16)
         if not _MATERIAL.match(m):
@@ -131,7 +153,7 @@ class SpoolStore:
                 if not isinstance(sid, str) or not _ID.match(sid):
                     continue
                 spool = {**clean_fields({k: raw[k] for k in FIELDS if k in raw}, partial=False)}
-                spool.setdefault("name", ""); spool.setdefault("brand", ""); spool.setdefault("notes", "")
+                spool.setdefault("name", ""); spool.setdefault("brand", ""); spool.setdefault("notes", ""); spool.setdefault("purchase_url", "")
                 spool.setdefault("color", "#808080"); spool.setdefault("archived", False)
                 spool["remaining_g"] = spool.get("remaining_g", spool["initial_g"])
                 slot = raw.get("slot")
@@ -181,7 +203,7 @@ class SpoolStore:
             sid = secrets.token_hex(4)
             while sid in self.spools:
                 sid = secrets.token_hex(4)
-            spool = {"name": "", "brand": "", "notes": "", "color": "#808080", "archived": False, **fields}
+            spool = {"name": "", "brand": "", "notes": "", "purchase_url": "", "color": "#808080", "archived": False, **fields}
             spool["remaining_g"] = min(fields.get("remaining_g", fields["initial_g"]), 10000)
             spool.update(id=sid, slot=None, low_sent=False, created=int(now or time.time()))
             spool["low_sent"] = self._is_low(spool)

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.1
+- The material in the spool and slot dialogs is now a dropdown (PLA, PETG, PETG-CF, ABS, ASA, TPU, ... and
+  **Other…**). The old text box only suggested values matching what was typed, so with "PLA" pre-filled PETG never appeared.
+- Spools can have a **Bought at** link, shown on the spool and included in the `spool_low` alert. Only plain http(s)
+  links are accepted.
+
 ## 0.7.0
 - **Built-in spool tracking**, so no separate Spoolman service is needed: record your spools, say which one is in
   which slot, and the grams each print used are taken off automatically (estimates from the slicer's per-color grams,

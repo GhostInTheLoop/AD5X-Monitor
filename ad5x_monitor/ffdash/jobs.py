@@ -54,7 +54,8 @@ class JobTracker:
             for spool in result["low"]:                       # a spool just ran low: say so once, after the print's own alert
                 label = (spool["name"] or f"{spool['brand']} {spool['material']}").strip()
                 follow_ups.append(self.events.make("spool_low", None, spool=label, slot=spool["slot"], material=spool["material"],
-                                                   color=spool["color"], remaining_g=spool["remaining_g"], threshold_g=self.spools.low_g))
+                                                   color=spool["color"], remaining_g=spool["remaining_g"], threshold_g=self.spools.low_g,
+                                                   purchase_url=spool.get("purchase_url", "")))
         if ev["event"] in ENDED:
             dur = int(ev.get("elapsed_s") or 0)
             rec = {
