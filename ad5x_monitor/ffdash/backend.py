@@ -54,6 +54,9 @@ class Backend(Protocol):
     async def set_fan(self, fan: str, percent: int) -> bool: ...
     def prints(self, limit: int = 50) -> dict[str, Any]: ...
     def clear_prints(self) -> None: ...
+    def save_preview(self, name: str, blob: bytes) -> None: ...
+    def load_preview(self, name: str) -> bytes | None: ...
+    def has_preview(self, name: str) -> bool: ...
     async def upload(self, path: str, start: bool, leveling: bool, tools: list[dict[str, Any]], mapping: dict[int, int]) -> bool: ...
 
 
@@ -315,6 +318,15 @@ class RealBackend:
     def prints(self, limit: int = 50) -> dict[str, Any]:
         return self._store.prints(limit)
 
+    def save_preview(self, name: str, blob: bytes) -> None:
+        self._store.save_preview(name, blob)
+
+    def load_preview(self, name: str) -> bytes | None:
+        return self._store.load_preview(name)
+
+    def has_preview(self, name: str) -> bool:
+        return self._store.has_preview(name)
+
     def clear_prints(self) -> None:
         self._store.clear_prints()
 
@@ -531,6 +543,7 @@ class MockBackend:
         self._store = DataStore(settings.data_dir or None)
         self._jobs = JobTracker(Notifier(settings.webhook_url), self._store)
         self.fans = {"cooling": 100, "chamber": 0}
+        self._layer_cache: dict[str, int] = {}
         self.slots = [
             {"id": 1, "name": "PLA", "color": "#e5483d", "has_filament": True},
             {"id": 2, "name": "PLA", "color": "#2f7de1", "has_filament": True},
@@ -559,6 +572,15 @@ class MockBackend:
 
     def prints(self, limit: int = 50) -> dict[str, Any]:
         return self._store.prints(limit)
+
+    def save_preview(self, name: str, blob: bytes) -> None:
+        self._store.save_preview(name, blob)
+
+    def load_preview(self, name: str) -> bytes | None:
+        return self._store.load_preview(name)
+
+    def has_preview(self, name: str) -> bool:
+        return self._store.has_preview(name)
 
     def clear_prints(self) -> None:
         self._store.clear_prints()
@@ -590,15 +612,29 @@ class MockBackend:
             cur, goal = getattr(self, attr), getattr(self, tgt) or 25.0
             setattr(self, attr, cur + (goal - cur) * 0.3 + random.uniform(-0.3, 0.3))
 
+    def _layers_for(self, name: str) -> int:
+        """Layer count of the file being printed: from its saved drawing if it has one, else a default."""
+        if name in self._layer_cache:
+            return self._layer_cache[name]
+        blob = self._store.load_preview(name) if name else None
+        if not blob:
+            return self.total_layers          # not cached: the drawing may be saved a moment later
+        import gzip
+        import json
+
+        self._layer_cache[name] = n = int(json.loads(gzip.decompress(blob))["layer_count"])
+        return n
+
     def status(self) -> dict[str, Any]:
         printing = self.state in {"printing", "paused"}
-        layer = int(self.progress * self.total_layers) if printing else 0
+        total = self._layers_for(self.file)
+        layer = int(self.progress * total) if printing else 0
         return {
             "connected": True, "error": "", "updated_at": int(time.time()),
             "name": "AD5X (mock)", "model": "AD5X", "firmware": "3.1.8",
             "state": self.state, "status": self.state.upper(), "error_code": "",
             "progress": round(self.progress * 100, 1) if printing else 0.0,
-            "file": self.file if printing else "", "layer": layer, "total_layers": self.total_layers if printing else 0,
+            "file": self.file if printing else "", "layer": layer, "total_layers": total if printing else 0,
             "elapsed_s": int(self.progress * 5400), "remaining_s": int((1 - self.progress) * 5400) if self.state == "printing" else None,
             "eta": "00:52", "speed_adjust": self.speed, "z_offset": 0.0,
             "temps": {"nozzle": {"current": round(self.nozzle, 1), "target": self.nozzle_t},

@@ -27,7 +27,17 @@
         <span id="state" class="pill">unknown</span>
       </div>
       <div class="job-body">
-        <img id="job-thumb" class="thumb" alt="" hidden>
+        <div class="job-media" id="job-media" hidden>
+          <div class="media-box">
+            <div class="thumb-wrap" id="thumb-wrap"><img id="job-thumb" class="thumb" alt=""><div class="thumb-mask" id="thumb-mask"></div></div>
+            <canvas id="model" class="model" hidden role="img" aria-label="Drawing of the print so far"></canvas>
+          </div>
+          <div class="view-switch" id="view-switch" role="group" aria-label="Preview view" hidden>
+            <button type="button" class="btn small" data-view="3d" aria-pressed="false">3D</button>
+            <button type="button" class="btn small" data-view="top" aria-pressed="false">Top</button>
+            <button type="button" class="btn small" data-view="thumb" aria-pressed="false">Model</button>
+          </div>
+        </div>
         <div class="job-info">
           <div id="job-file" class="file">No active job</div>
           <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" id="bar"><div id="bar-fill" class="bar-fill"></div></div>

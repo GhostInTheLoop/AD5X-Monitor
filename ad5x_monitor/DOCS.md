@@ -33,6 +33,22 @@ If more than one printer answers, set the IP address or serial number to choose.
 is to enter the printer's IP address and serial number yourself** (both are on the printer's LAN Mode and
 network screens); discovery is only a convenience.
 
+## Seeing what is printed
+The job card has a preview that follows the print. Without a camera there are three views (buttons under it):
+
+- **3D** and **Top**: a drawing of the sliced toolpath. The finished layers are drawn in the colors of the filament
+  you assigned, and the layers still to come are a faint outline. It updates as the layer number advances.
+- **Model**: the model's own thumbnail, dimmed above the current layer so it "fills up" as the print grows.
+
+The drawings are made from the G-code, which the printer cannot give back, so they exist only for files you send
+through **Upload**. Prints started any other way show the thumbnail view. The upload dialog also shows the sliced
+3MF's preview picture before you send.
+
+Details and limits: G-code is read as plain text and never run, up to 80 MB and 60 seconds; very tall or detailed
+files are thinned (every few layers, the true layer count is kept); arcs are drawn as curves; the drawing is used
+only if its layer count matches what the printer reports. The last 20 drawings are kept in the add-on's `/data`.
+Supports multi-color files; the drawing is a visual aid, not a measurement.
+
 ## Print history
 Every print that ends (finished, cancelled or failed) is added to the **Print history** card: when, file, result,
 duration and estimated filament. The totals line sums them up. The temperature chart is also saved about once a

@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import tempfile
 import time
 from pathlib import Path
@@ -16,6 +17,14 @@ from typing import Any
 log = logging.getLogger("ffdash.store")
 
 HISTORY_MAX_AGE = 3600  # seconds of temperature history worth restoring
+PREVIEWS_KEPT = 20
+_KEY_BAD = re.compile(r"[^A-Za-z0-9._()+ -]")
+
+
+def preview_key(name: str) -> str:
+    """File-system-safe key for a printer file name (never contains a path separator)."""
+    key = _KEY_BAD.sub("_", name or "").strip(" .")[:120]
+    return key or "unnamed"
 
 
 class DataStore:
@@ -23,6 +32,7 @@ class DataStore:
         self.dir = Path(directory) if directory else None
         self.max_prints = max_prints
         self._mem: list[dict[str, Any]] = []
+        self._previews: dict[str, bytes] = {}
         if self.dir:
             self.dir.mkdir(parents=True, exist_ok=True)
 
@@ -104,10 +114,41 @@ class DataStore:
             except FileNotFoundError:
                 pass
 
-    def _atomic_write(self, path: Path, text: str) -> None:
+    # ---- model previews (gzip'd toolpath JSON, one per file sent through the panel)
+    def save_preview(self, name: str, blob: bytes) -> None:
+        key = preview_key(name)
+        if not self.dir:
+            self._previews[key] = blob
+            while len(self._previews) > 5:
+                self._previews.pop(next(iter(self._previews)))
+            return
+        folder = self.dir / "previews"
+        folder.mkdir(exist_ok=True)
+        self._atomic_write(folder / f"{key}.json.gz", blob, binary=True)
+        files = sorted(folder.glob("*.json.gz"), key=lambda p: p.stat().st_mtime, reverse=True)
+        for old in files[PREVIEWS_KEPT:]:
+            old.unlink(missing_ok=True)
+
+    def has_preview(self, name: str) -> bool:
+        key = preview_key(name)
+        if not self.dir:
+            return key in self._previews
+        return (self.dir / "previews" / f"{key}.json.gz").is_file()
+
+    def load_preview(self, name: str) -> bytes | None:
+        key = preview_key(name)
+        if not self.dir:
+            return self._previews.get(key)
+        path = self.dir / "previews" / f"{key}.json.gz"
+        try:
+            return path.read_bytes() if path.parent == self.dir / "previews" else None
+        except OSError:
+            return None
+
+    def _atomic_write(self, path: Path, text: "str | bytes", binary: bool = False) -> None:
         try:
             fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".")
-            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            with os.fdopen(fd, "wb" if binary else "w", **({} if binary else {"encoding": "utf-8"})) as fh:
                 fh.write(text)
             os.chmod(tmp, 0o600)
             os.replace(tmp, path)

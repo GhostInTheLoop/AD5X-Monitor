@@ -3,7 +3,9 @@
 // textContent only, never innerHTML.
 
 const $ = (id) => document.getElementById(id);
-const state = { cfg: null, status: null, files: [], thumbFor: null, timers: [], lastStatusOk: 0 };
+const state = { cfg: null, status: null, files: [], thumbFor: null, thumbOK: false, timers: [], lastStatusOk: 0,
+  model: { file: "", key: "", data: null, drawn: "" },
+  view: (() => { try { return localStorage.getItem("ffdash.view") || "3d"; } catch (_) { return "3d"; } })() };
 
 function h(tag, props, ...kids) {
   const el = document.createElement(tag);
@@ -137,6 +139,8 @@ function render(st) {
   errLine.hidden = !(st.error_code && st.error_code !== "0" && st.state === "error");
   errLine.textContent = `Printer error code: ${st.error_code}`;
   updateThumb(st.file);
+  ensureModel(st);
+  renderMedia(st);
 
   const t = st.temps;
   $("t-nozzle").textContent = fmtTemp(t.nozzle.current); $("t-nozzle-t").textContent = `/ ${fmtTemp(t.nozzle.target)}`;
@@ -221,13 +225,105 @@ function renderKv(st) {
 
 function updateThumb(file) {
   const img = $("job-thumb");
-  if (!file) { img.hidden = true; state.thumbFor = null; return; }
+  if (!file) { state.thumbOK = false; state.thumbFor = null; return; }
   if (state.thumbFor === file) return;
   state.thumbFor = file;
-  if (!state.files.some((f) => f.name === file)) { img.hidden = true; return; }
-  img.onload = () => { img.hidden = false; }; img.onerror = () => { img.hidden = true; };
+  state.thumbOK = false;
+  if (!state.files.some((f) => f.name === file)) return;
+  img.onload = () => { state.thumbOK = true; if (state.status) renderMedia(state.status); };
+  img.onerror = () => { state.thumbOK = false; if (state.status) renderMedia(state.status); };
   img.src = "api/files/thumb?name=" + encodeURIComponent(file);
 }
+
+// ------------------------------------------------------------ preview: thumbnail that fills up, or a drawing of the print so far
+async function ensureModel(st) {
+  const file = st.file || "", key = `${file}|${st.has_model ? 1 : 0}`;
+  const m = state.model;
+  if (m.key === key) return;
+  Object.assign(m, { file, key, data: null, drawn: "" });
+  if (!file || !st.has_model) return;
+  try {
+    const d = await api("api/model?file=" + encodeURIComponent(file));
+    if (m.key === key) { m.data = d; if (state.status) renderMedia(state.status); }
+  } catch (_) { /* no drawing: the thumbnail is shown instead */ }
+}
+
+function modelUsable(st) {
+  // Only trust a saved drawing if it has (about) as many layers as the printer says it is printing.
+  const d = state.model.data;
+  if (!d || !st.total_layers || state.model.file !== st.file) return false;
+  return Math.abs(d.layer_count - st.total_layers) <= Math.max(2, Math.round(st.total_layers * 0.01));
+}
+
+function renderMedia(st) {
+  const usable = modelUsable(st);
+  const view = usable ? state.view : "thumb";
+  const showModel = usable && view !== "thumb";
+  $("job-media").hidden = !st.file || (!usable && !state.thumbOK);
+  $("view-switch").hidden = !usable;
+  for (const b of $("view-switch").querySelectorAll("button")) {
+    const on = b.dataset.view === view; b.classList.toggle("active", on); b.setAttribute("aria-pressed", String(on));
+  }
+  $("model").hidden = !showModel;
+  $("thumb-wrap").hidden = showModel || !state.thumbOK;
+  // The thumbnail is dimmed above the current layer, so it "fills up" as the print grows.
+  const active = ["heating", "calibrating", "printing", "paused", "pausing"].includes(st.state);
+  const frac = !active ? 1 : st.total_layers ? Math.min(1, (st.layer || 0) / st.total_layers) : Math.min(1, (st.progress || 0) / 100);
+  $("thumb-mask").style.height = `${Math.round((1 - frac) * 1000) / 10}%`;
+  if (showModel) drawModel(st, view);
+}
+
+const HEX6 = /^#[0-9a-fA-F]{6}$/;
+function drawModel(st, view) {
+  const d = state.model.data, cv = $("model");
+  const dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+  if (!W || !H) return;
+  const done = st.state === "completed" ? d.layer_count : Math.min(d.layer_count, st.layer || 0);
+  const key = `${st.file}|${view}|${done}|${W}x${H}|${dpr}`;
+  if (state.model.drawn === key) return;           // nothing changed: do not redraw every poll
+  state.model.drawn = key;
+  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+  const ctx = cv.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.lineJoin = "round"; ctx.lineCap = "round";
+  const [x0, y0, x1, y1] = d.bbox, zmax = d.layers[d.layers.length - 1][1];
+  const proj = view === "top" ? (x, y) => [x, -y] : (x, y, z) => [(x - y) * 0.866, (x + y) * 0.5 - z];
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const x of [x0, x1]) for (const y of [y0, y1]) for (const z of [0, zmax]) {
+    const [px, py] = proj(x, y, z); minX = Math.min(minX, px); maxX = Math.max(maxX, px); minY = Math.min(minY, py); maxY = Math.max(maxY, py);
+  }
+  const pad = 8, scale = Math.min((W - 2 * pad) / Math.max(1e-6, maxX - minX), (H - 2 * pad) / Math.max(1e-6, maxY - minY));
+  const ox = (W - (maxX - minX) * scale) / 2 - minX * scale, oy = (H - (maxY - minY) * scale) / 2 - minY * scale;
+  const pt = (x, y, z) => { const [px, py] = proj(x, y, z); return [px * scale + ox, py * scale + oy]; };
+  const trace = (path, z) => {                    // path = [tool, x0, y0, x1, y1, ...] in 0.1 mm
+    let [px, py] = pt(path[1] / 10, path[2] / 10, z); ctx.moveTo(px, py);
+    for (let i = 3; i < path.length; i += 2) { [px, py] = pt(path[i] / 10, path[i + 1] / 10, z); ctx.lineTo(px, py); }
+  };
+  const css = getComputedStyle(document.documentElement);
+  // what is still to come: one faint outline underneath
+  ctx.beginPath();
+  for (const [idx, z, paths] of d.layers) if (idx >= done) for (const p of paths) trace(p, z);
+  ctx.strokeStyle = css.getPropertyValue("--ghost").trim() || "rgba(128,128,128,.35)"; ctx.lineWidth = 0.8; ctx.stroke();
+  // what is printed: layer by layer, in the filament colours
+  ctx.lineWidth = view === "top" ? 1.2 : 1;
+  for (const [idx, z, paths] of d.layers) {
+    if (idx >= done) break;
+    const byTool = new Map();
+    for (const p of paths) { if (!byTool.has(p[0])) byTool.set(p[0], []); byTool.get(p[0]).push(p); }
+    for (const [tool, list] of byTool) {
+      const color = d.tools[String(tool)];
+      ctx.strokeStyle = HEX6.test(color || "") ? color : "#888888";
+      ctx.beginPath(); for (const p of list) trace(p, z); ctx.stroke();
+    }
+  }
+}
+
+for (const b of document.querySelectorAll("#view-switch button")) {
+  b.addEventListener("click", () => {
+    state.view = b.dataset.view; try { localStorage.setItem("ffdash.view", state.view); } catch (_) { /* optional */ }
+    state.model.drawn = ""; if (state.status) renderMedia(state.status);
+  });
+}
+window.addEventListener("resize", () => { state.model.drawn = ""; if (state.status) renderMedia(state.status); });
 
 // ------------------------------------------------------------ chart
 function drawChart(hist) {
@@ -347,6 +443,7 @@ async function uploadFlow(file) {
 
   const slots = (st.station && st.station.slots) || [];
   const body = h("div", {}, h("p", {}, h("strong", { text: info.name })));
+  if (info.has_preview) body.append(h("img", { class: "upload-preview", alt: "Preview of the sliced model", src: `api/uploads/${info.id}/preview` }));
   const facts = [fmtBytes(info.size), info.estimated_time_s ? fmtDur(info.estimated_time_s) : null, info.weight_g ? `${Number(info.weight_g).toFixed(1)} g` : null, info.layers ? `${info.layers} layers` : null].filter(Boolean);
   body.append(h("div", { class: "info-line muted", text: facts.join(" · ") }));
   if (info.warnings && info.warnings.length) body.append(h("ul", { class: "warn-list" }, info.warnings.map((w) => h("li", { text: w }))));
