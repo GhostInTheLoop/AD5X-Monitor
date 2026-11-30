@@ -134,6 +134,12 @@
       </div>
       <input type="file" id="upload-input" accept=".gcode,.3mf,.gx" hidden>
       <div id="upload-status" class="muted" role="status" hidden></div>
+      <div id="slicer-box" class="slicer-box" hidden>
+        <div class="job-head"><h3 class="sub">From your slicer</h3>
+          <div class="head-actions"><a class="btn small" id="slicer-open" target="_blank" rel="noopener noreferrer" hidden>Open OrcaSlicer</a><button class="btn btn-ghost small" id="slicer-refresh" type="button">Refresh</button></div></div>
+        <div id="slicer-empty" class="muted" hidden></div>
+        <ul id="slicer-files" class="files"></ul>
+      </div>
       <div id="drop-hint" class="muted control-only">Drop a sliced .3mf or .gcode file here to send it to the printer.</div>
       <ul id="files" class="files"></ul>
     </section>

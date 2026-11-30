@@ -55,6 +55,10 @@ class Settings:
     # Optional webhook that receives print alerts (started, paused, finished, ...).
     webhook_url: str = ""
     max_upload_mb: int = 250
+    # Folder (read-only) where a slicer exports files, e.g. /share/orcaslicer. Empty = feature off.
+    slicer_dir: str = ""
+    # Address of your slicer's web page (e.g. the OrcaSlicer add-on), shown as an "Open OrcaSlicer" link. Empty = no link.
+    slicer_url: str = ""
     cooled_below: int = 40        # "bed cooled" alert: bed temperature (C) the bed must drop below after a print
     stall_minutes: int = 20       # "stalled" alert: minutes without progress while printing
     spool_low_g: int = 50         # "spool_low" alert: remaining grams at or below which a spool counts as low (0 = off)
@@ -89,6 +93,8 @@ class Settings:
             scan_network=e.get("FF_SCAN_NETWORK", "").strip(),
             webhook_url=e.get("FF_WEBHOOK_URL", "").strip(),
             max_upload_mb=max(1, min(2000, int(e.get("FF_MAX_UPLOAD_MB", "250")))),
+            slicer_dir=e.get("FF_SLICER_DIR", "").strip(),
+            slicer_url=e.get("FF_SLICER_URL", "").strip(),
             data_dir=e.get("FF_DATA_DIR", "").strip(),
             cooled_below=max(25, min(80, int(e.get("FF_COOLED_BELOW", "40")))),
             stall_minutes=max(5, min(240, int(e.get("FF_STALL_MINUTES", "20")))),
@@ -108,6 +114,14 @@ class Settings:
                 parse_network(self.scan_network)
             except ValueError as err:
                 raise ConfigError(str(err)) from err
+        if self.slicer_dir and (not self.slicer_dir.startswith("/") or "\x00" in self.slicer_dir):
+            raise ConfigError("The slicer folder must be an absolute path such as /share/orcaslicer")
+        if self.slicer_url:
+            from urllib.parse import urlparse
+
+            u = urlparse(self.slicer_url)
+            if u.scheme not in ("http", "https") or not u.hostname or u.username or u.password or " " in self.slicer_url or len(self.slicer_url) > 300:
+                raise ConfigError("The slicer address must be an http:// or https:// link without a user name or password")
         from .events import validate_webhook_url
 
         try:

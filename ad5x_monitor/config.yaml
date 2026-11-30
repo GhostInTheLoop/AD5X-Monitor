@@ -1,5 +1,5 @@
 name: AD5X Monitor
-version: "0.7.3"
+version: "0.8.0"
 slug: ad5x_monitor
 description: Monitor and manage a FlashForge AD5X from the Home Assistant sidebar
 url: https://github.com/GhostInTheLoop/AD5X-Monitor
@@ -8,6 +8,10 @@ arch:
   - aarch64
   - armv7
 init: false
+# Read-only view of /share, where a slicer add-on can export sliced files.
+map:
+  - type: share
+    read_only: true
 startup: application
 boot: auto
 # Sidebar panel through Home Assistant ingress. No port is published to your network.
@@ -25,6 +29,8 @@ options:
   serial_number: ""
   scan_network: ""
   webhook_id: ""
+  slicer_folder: "/share/orcaslicer"
+  slicer_url: ""
   cooled_below_c: 40
   stall_minutes: 20
   spool_low_g: 50
@@ -38,6 +44,8 @@ schema:
   serial_number: str?
   scan_network: str?
   webhook_id: password?
+  slicer_folder: str?
+  slicer_url: str?
   cooled_below_c: int(25,80)
   stall_minutes: int(5,240)
   spool_low_g: int(0,500)

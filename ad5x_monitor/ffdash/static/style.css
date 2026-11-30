@@ -137,3 +137,8 @@ dialog::backdrop { background: rgba(0,0,0,.5); }
 
 .banner.banner-error { background: color-mix(in srgb, var(--danger) 14%, transparent); border-color: color-mix(in srgb, var(--danger) 45%, var(--line)); font-weight: 600; }
 .spool-foot .short { color: var(--danger); font-weight: 600; }
+
+.slicer-box { margin: 4px 0 14px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+h3.sub { margin: 0 0 6px; font-size: .95rem; font-weight: 650; }
+
+a.btn { text-decoration: none; display: inline-block; }
