@@ -261,6 +261,8 @@ function renderMedia(st) {
   const showModel = usable && view !== "thumb";
   $("job-media").hidden = !st.file || (!usable && !state.thumbOK);
   $("view-switch").hidden = !usable;
+  // Explain why there is no 3D view for a print that was not sent through Upload (only while it is running).
+  $("media-hint").hidden = usable || !state.thumbOK || !["heating", "calibrating", "printing", "paused", "pausing"].includes(st.state);
   for (const b of $("view-switch").querySelectorAll("button")) {
     const on = b.dataset.view === view; b.classList.toggle("active", on); b.setAttribute("aria-pressed", String(on));
   }
