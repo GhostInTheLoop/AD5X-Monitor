@@ -240,3 +240,31 @@ def test_only_ingress_mode_may_be_framed_and_only_by_same_origin():
     c, _, _ = client()
     with c:
         assert "frame-ancestors 'none'" in c.get("/").headers["content-security-policy"]
+
+
+def test_sanitizer_cosmetics_match_a_real_ad5x_report():
+    import json
+    from flashforge.models import FFMachineInfo
+    from flashforge.models.machine_info import Temperature
+    from ffdash.backend import RealBackend
+
+    # what the AD5X in the field reports: float noise on Z offset, a 0/0 "chamber", progress-scaled estimates
+    ad5x = FFMachineInfo(name="x", is_ad5x=True, has_chamber_sensor=True, chamber=Temperature(current=0, set=0),
+                         z_axis_compensation=0.05999999865889549, est_weight=13.9, est_length=0.32, filament_type="PLA")
+    out = RealBackend._sanitize(ad5x)
+    assert out["temps"]["chamber"] is None                       # no chamber on an AD5X
+    assert out["z_offset"] == 0.06
+    assert out["filament"] == {"type": "PLA", "weight_g": 13.9}  # no misleading length
+    assert "0.0599999" not in json.dumps(out)
+
+    creator = FFMachineInfo(name="y", is_creator5=True, has_chamber_sensor=True, chamber=Temperature(current=41.2, set=60))
+    assert RealBackend._sanitize(creator)["temps"]["chamber"] == {"current": 41.2, "target": 60.0}  # real chambers still show
+
+
+def test_frontend_wording_and_chamber_legend():
+    from pathlib import Path
+
+    root = Path(__file__).parent.parent / "ad5x_monitor/ffdash/static"
+    js, html = (root / "app.js").read_text(), (root / "index.html").read_text()
+    assert "length_m" not in js and "Used so far (est.)" in js
+    assert 'id="leg-chamber"' in html and '$("leg-chamber").hidden' in js

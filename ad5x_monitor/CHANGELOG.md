@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.5
+- Z offset is shown rounded (0.06 mm, not 0.05999999865889549 mm).
+- The AD5X has no heated chamber, so the chamber reading and chart entry are hidden for it.
+- The filament line now reads "Used so far (est.)" with the weight only: the printer's estimates are scaled by
+  print progress, and the length figure did not match the weight.
+
 ## 0.2.4
 - Fix the sidebar panel showing a blank grey page. Home Assistant displays the add-on inside a frame, and the
   page's security policy forbade all framing. It now allows framing by Home Assistant's own origin only.

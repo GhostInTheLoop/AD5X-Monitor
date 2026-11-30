@@ -140,6 +140,7 @@ function render(st) {
   $("t-nozzle").textContent = fmtTemp(t.nozzle.current); $("t-nozzle-t").textContent = `/ ${fmtTemp(t.nozzle.target)}`;
   $("t-bed").textContent = fmtTemp(t.bed.current); $("t-bed-t").textContent = `/ ${fmtTemp(t.bed.target)}`;
   $("t-chamber-wrap").hidden = !t.chamber;
+  $("leg-chamber").hidden = !t.chamber;
   if (t.chamber) { $("t-chamber").textContent = fmtTemp(t.chamber.current); $("t-chamber-t").textContent = `/ ${fmtTemp(t.chamber.target)}`; }
 
   renderSlots(st);
@@ -164,12 +165,12 @@ function renderSlots(st) {
         h("div", {}, h("div", { class: "v", text: `Slot ${s.id}` }), h("div", { class: "muted", text: s.has_filament ? (s.name || "filament") : "empty" }))));
     }
   }
-  $("fil-line").textContent = st.filament.type ? `Job: ${st.filament.type} · ${st.filament.weight_g} g · ${st.filament.length_m} m` : "";
+  $("fil-line").textContent = st.filament.type && st.filament.weight_g > 0 ? `Used so far (est.): ${st.filament.type} · ${st.filament.weight_g} g` : "";
 }
 
 function renderKv(st) {
   const rows = [
-    ["Z offset", `${st.z_offset} mm`],
+    ["Z offset", `${Number(st.z_offset).toFixed(2)} mm`],
     ["Print speed", `${st.speed_adjust}%`],
     ["Cooling fan", `${st.fans.cooling}%`],
     ["Chamber fan", `${st.fans.chamber}%`],

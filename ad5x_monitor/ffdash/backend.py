@@ -255,11 +255,12 @@ class RealBackend:
             "remaining_s": int(i.estimated_time) if state == "printing" else None,
             "eta": i.print_eta,
             "speed_adjust": i.print_speed_adjust,
-            "z_offset": i.z_axis_compensation,
+            "z_offset": round(float(i.z_axis_compensation), 3),
             "temps": {
                 "nozzle": temp(i.extruder),
                 "bed": temp(i.print_bed),
-                "chamber": temp(i.chamber) if i.has_chamber_sensor and i.chamber else None,
+                # The AD5X has no heated chamber but reports 0 rather than "none", so never show one for it.
+                "chamber": temp(i.chamber) if i.has_chamber_sensor and i.chamber and not i.is_ad5x else None,
             },
             "fans": {
                 "cooling": i.cooling_fan_speed,
@@ -270,7 +271,8 @@ class RealBackend:
             "led": i.lights_on,
             "door_open": i.door_open if i.has_door_sensor else None,
             "tvoc": i.tvoc if i.is_pro else None,
-            "filament": {"type": i.filament_type, "length_m": round(i.est_length, 2), "weight_g": round(i.est_weight, 1)},
+            # Estimates scaled by print progress, i.e. used so far. The length is omitted: it did not match the weight.
+            "filament": {"type": i.filament_type, "weight_g": round(i.est_weight, 1)},
             "station": station,
             "lifetime": {"print_time": i.formatted_total_run_time, "filament_m": round(i.cumulative_filament, 1)},
             "disk_free": i.free_disk_space,
@@ -497,7 +499,7 @@ class MockBackend:
                       "bed": {"current": round(self.bed, 1), "target": self.bed_t}, "chamber": None},
             "fans": {"cooling": 100, "chamber": 0, "external_on": False, "internal_on": False},
             "led": self.led, "door_open": None, "tvoc": None,
-            "filament": {"type": "PLA", "length_m": 7.2, "weight_g": 21.5},
+            "filament": {"type": "PLA", "weight_g": 9.1},
             "station": {"current_slot": 1, "loading_slot": 0, "slots": self.slots},
             "lifetime": {"print_time": "412h:30m", "filament_m": 9120.5}, "disk_free": "5.31",
             "caps": {"ad5x": True, "creator5": False, "camera": False, "pro": False},
