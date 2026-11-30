@@ -151,6 +151,7 @@ function render(st) {
   if (document.activeElement !== led) led.checked = !!st.led;
   const sp = $("speed");
   if (document.activeElement !== sp) { sp.value = st.speed_adjust || 100; $("speed-out").textContent = `${sp.value}%`; }
+  sp.disabled = st.state !== "printing";
   setupCamera(st);
 }
 

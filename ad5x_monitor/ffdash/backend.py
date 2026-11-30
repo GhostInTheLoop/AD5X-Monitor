@@ -365,8 +365,32 @@ class RealBackend:
         c = self._need_client()
         return await self._done(await (c.control.set_led_on() if on else c.control.set_led_off()))
 
+    async def _printer_ctl(self, **override: Any) -> bool:
+        """Change one live-tuning value without disturbing the others.
+
+        The printer's live-tuning command (z offset, print speed, chamber fan, cooling fan) always carries all
+        four values and the library fills any it is not given with defaults (z offset 0, fans 100%). Calling
+        e.g. set_speed_override on its own would therefore reset the Z offset and both fans mid-print. So we
+        send the current value of everything we are not changing.
+        """
+        c = self._need_client()
+        st = self._status
+        fans = st.get("fans") or {}
+        vals: dict[str, Any] = {
+            "z_offset": float(st.get("z_offset") or 0.0),
+            "print_speed": int(st.get("speed_adjust") or 100),
+            "chamber_fan_speed": int(fans.get("chamber") or 0),
+            "cooling_fan_speed": int(fans.get("cooling") or 0),
+        }
+        vals.update(override)
+        ok = await c.control._send_printer_control_cmd(**vals)
+        if ok:  # the next command, before the next poll, must start from these values
+            st["z_offset"], st["speed_adjust"] = vals["z_offset"], vals["print_speed"]
+            st["fans"] = {**fans, "chamber": vals["chamber_fan_speed"], "cooling": vals["cooling_fan_speed"]}
+        return await self._done(ok)
+
     async def set_speed(self, percent: int) -> bool:
-        return await self._done(await self._need_client().control.set_speed_override(percent))
+        return await self._printer_ctl(print_speed=percent)
 
     async def set_temp(self, target: str, value: int) -> bool:
         tc = self._need_client().temp_control
