@@ -49,7 +49,7 @@ through **Upload**. Prints started any other way show the thumbnail view. The up
 
 Details and limits: G-code is read as plain text and never run, up to 80 MB and 60 seconds; very tall or detailed
 files are thinned (every few layers, the true layer count is kept); arcs are drawn as curves; the drawing is used
-only if its layer count matches what the printer reports. The last 20 drawings are kept in the add-on's `/data`.
+only if its layer count matches what the printer reports. The last 20 drawings are kept in the add-on's persistent storage.
 Supports multi-color files; the drawing is a visual aid, not a measurement.
 
 ## Spools (filament inventory)
@@ -73,7 +73,7 @@ The **Spools** card is a small built-in filament inventory, so you do not need a
 - When a spool drops to the **Low spool alert** weight (default 50 g, 0 turns it off) a `spool_low` alert is sent
   once (see Print alerts); it can warn again after you correct the weight.
 
-The inventory is stored in the add-on's own persistent `/data` (readable only by the add-on) and is removed if you
+The inventory is stored in the add-on's own persistent storage (`/data/ffdash`, readable only by the add-on) and is removed if you
 uninstall the add-on. It tracks one printer and does not have a filament database, labels or an API.
 
 ## Print history
@@ -81,7 +81,7 @@ Every print that ends (finished, cancelled or failed) is added to the **Print hi
 duration and estimated filament. The totals line sums them up. The temperature chart is also saved about once a
 minute, so it is still there after a restart.
 
-Both are stored in the add-on's own persistent storage (`/data`), readable only by the add-on, and are removed
+Both are stored in the add-on's own persistent storage (`/data/ffdash`), readable only by the add-on, and are removed
 if you uninstall the add-on. File names are part of the history; **Clear** in the card empties the print list.
 Filament weights are the printer's estimates, not measurements. The last 500 prints are kept.
 
@@ -171,6 +171,13 @@ actions:
         {% else %}{{ e.file }} ({{ e.progress | round(0) | int }}%){% endif %}
 ```
 
+## If saving is not working
+Spools, print history, the saved chart and the 3D drawings are stored in the add-on's persistent storage. If it
+cannot be written to, a red **"Saving is not working"** banner appears at the top of the panel and the add-on log
+shows an error. Until it is fixed those things are only kept in memory and **will be lost when the add-on
+restarts**. The first thing to try is restarting the add-on; if the banner comes back, send the log line to the
+maintainer. Without a configured data folder (running outside Home Assistant) the Spools card says it is not saved.
+
 ## Security
 - The panel is served only through Home Assistant ingress. No port is published, and the add-on
   accepts connections only from Home Assistant's ingress proxy, so other add-ons cannot reach it.
@@ -178,7 +185,8 @@ actions:
   nozzle. Use *Read-only* if you want a view-only panel.
 - The serial number and check code are stored in the add-on options and are never sent to the browser.
 - Cancelling and starting a print need explicit confirmation, and temperatures are range-checked.
-- The add-on process runs as an unprivileged user.
+- The add-on process runs as an unprivileged user. On start-up the add-on hands its own data folder to that user, so it
+  can save; if that is not possible it keeps running with more privileges rather than lose your data silently.
 
 ## Notes
 - It uses the same local printer API as the *FlashForge* Home Assistant integration, and can run alongside it.

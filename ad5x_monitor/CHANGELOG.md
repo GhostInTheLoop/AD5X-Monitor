@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.7.2
+- **Fix: spools, print history, the saved chart and the 3D drawings were never actually saved when running as a Home
+  Assistant add-on, and were lost on every restart or update.** The server runs as an unprivileged user for safety,
+  but Home Assistant's `/data` folder belongs to root, so every save failed and the errors were hidden. The add-on now
+  prepares its own folder (`/data/ffdash`) for that user before dropping privileges, and keeps its privileges if that
+  is not possible. **Anything you added in an earlier version was only ever kept in memory and cannot be recovered;
+  please add your spools again.**
+- Saving problems are no longer silent: a red banner appears in the panel and an error is written to the log. The
+  Spools card also says so when no data folder is configured.
+
 ## 0.7.1
 - The material in the spool and slot dialogs is now a dropdown (PLA, PETG, PETG-CF, ABS, ASA, TPU, ... and
   **Other…**). The old text box only suggested values matching what was typed, so with "PLA" pre-filled PETG never appeared.

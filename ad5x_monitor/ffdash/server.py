@@ -222,6 +222,7 @@ def create_app(settings: Settings, backend: Backend | None = None) -> FastAPI:
             "auth_required": settings.auth_required,
             "authenticated": (not settings.auth_required) or valid_token(settings, request.cookies.get(COOKIE)),
             "read_only": settings.read_only,
+            "storage": backend.health.snapshot(),
             "limits": {"nozzle": settings.max_nozzle, "bed": settings.max_bed, "speed": [settings.min_speed, settings.max_speed], "upload_mb": settings.max_upload_mb},
             "presets": {n: {"nozzle": t, "bed": b} for n, (t, b) in presets.items()},
         }
@@ -253,6 +254,7 @@ def create_app(settings: Settings, backend: Backend | None = None) -> FastAPI:
     async def status():
         st = dict(backend.status())
         st["has_model"] = bool(st.get("file")) and backend.has_preview(st["file"])   # so the page only asks when a drawing exists
+        st["storage"] = backend.health.snapshot()                                     # lets the page warn if saving stops working
         return st
 
     @app.get("/api/history")

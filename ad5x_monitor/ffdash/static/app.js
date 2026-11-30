@@ -107,8 +107,18 @@ $("logout").addEventListener("click", async () => {
 // ------------------------------------------------------------ rendering
 const STATE_CLASS = { printing: "pill-busy", heating: "pill-busy", ready: "pill-on", completed: "pill-on", paused: "pill-warn", pausing: "pill-warn", error: "pill-off", cancelled: "pill-warn" };
 
+function renderStorage(sto) {
+  // Saving must never fail silently: warn loudly if the data folder is not working, hint if there is none.
+  const bad = sto && sto.mode === "broken";
+  const box = $("storage-banner");
+  box.hidden = !bad;
+  if (bad) box.textContent = `Saving is not working (${sto.error}). Your spools, print history and drawings will be lost when the add-on restarts. Check the add-on log.`;
+  $("spool-memory-note").hidden = !(sto && sto.mode === "memory");
+}
+
 function render(st) {
   state.status = st;
+  renderStorage(st.storage);
   $("printer-name").textContent = st.name || "Printer";
   $("printer-meta").textContent = [st.model, st.firmware && `fw ${st.firmware}`].filter(Boolean).join(" · ");
   const stale = Date.now() / 1000 - st.updated_at > 30;

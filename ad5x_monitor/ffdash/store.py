@@ -27,14 +27,65 @@ def preview_key(name: str) -> str:
     return key or "unnamed"
 
 
+class StorageHealth:
+    """Is saving actually working?  mode: "memory" (no data folder configured), "disk" (saving), "broken" (configured but failing).
+
+    Failing to save must never be silent: the page shows a warning, and the first failure is logged as an error.
+    """
+
+    def __init__(self, configured: bool) -> None:
+        self.configured = configured
+        self.error: str | None = None
+
+    @property
+    def mode(self) -> str:
+        return "memory" if not self.configured else ("broken" if self.error else "disk")
+
+    def failed(self, what: str, err: BaseException) -> None:
+        msg = f"{what}: {err.__class__.__name__}"
+        if msg != self.error:
+            log.error("Saving is not working (%s). Spools, history and drawings will be LOST when the add-on restarts.", msg)
+        self.error = msg
+
+    def ok(self) -> None:
+        if self.error:
+            log.info("Saving works again")
+        self.error = None
+
+    def snapshot(self) -> dict[str, Any]:
+        return {"mode": self.mode, "error": self.error}
+
+    @staticmethod
+    def probe(directory: Path | str | None) -> OSError | None:
+        """Try to write (and remove) a small file in the data folder. Returns the error, or None if it works."""
+        if not directory:
+            return None
+        try:
+            fd, name = tempfile.mkstemp(dir=directory, prefix=".write-test-")
+            os.close(fd)
+            os.unlink(name)
+            return None
+        except OSError as err:
+            return err
+
+
 class DataStore:
-    def __init__(self, directory: Path | str | None, max_prints: int = 500) -> None:
+    def __init__(self, directory: Path | str | None, max_prints: int = 500, health: StorageHealth | None = None) -> None:
         self.dir = Path(directory) if directory else None
         self.max_prints = max_prints
+        self.health = health or StorageHealth(bool(directory))
         self._mem: list[dict[str, Any]] = []
         self._previews: dict[str, bytes] = {}
         if self.dir:
-            self.dir.mkdir(parents=True, exist_ok=True)
+            try:
+                self.dir.mkdir(parents=True, exist_ok=True)
+            except OSError as err:           # cannot even create it: keep running from memory, but say so
+                self.health.failed("the data folder cannot be created", err)
+                self.dir = None
+            else:
+                err = StorageHealth.probe(self.dir)
+                if err is not None:
+                    self.health.failed("the data folder is not writable", err)
 
     # ---- temperature history
     @property
@@ -75,8 +126,9 @@ class DataStore:
             os.chmod(p, 0o600)
             if sum(1 for _ in open(p, encoding="utf-8")) > self.max_prints + 100:  # trim occasionally, not on every write
                 self._atomic_write(p, "".join(json.dumps(r) + "\n" for r in self._read_prints()[-self.max_prints:]))
+            self.health.ok()
         except OSError as err:
-            log.warning("Could not record the print: %s", err.__class__.__name__)
+            self.health.failed("the print log could not be saved", err)
 
     def _read_prints(self) -> list[dict[str, Any]]:
         p = self._prints_path
@@ -152,5 +204,6 @@ class DataStore:
                 fh.write(text)
             os.chmod(tmp, 0o600)
             os.replace(tmp, path)
+            self.health.ok()
         except OSError as err:
-            log.warning("Could not save %s: %s", path.name, err.__class__.__name__)
+            self.health.failed(f"{path.name} could not be saved", err)
