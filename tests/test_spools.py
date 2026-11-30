@@ -439,3 +439,90 @@ def test_page_wiring_for_spools_and_the_request_helper():
         assert sink not in js, sink
     for verb in re.findall(r'api\(`?"?api/spools[^,]*, [^)]*"(PUT|DELETE)"', js):
         assert verb in ("PUT", "DELETE")
+
+
+# ---------------------------------------------------------------- where it was bought (purchase_url)
+
+
+GOOD_URLS = ["https://www.example.com/products/petg-1kg", "http://shop.example.org/a?b=1&c=2#frag", "https://example.com:8443/x", "  https://example.com/trimmed  "]
+BAD_URLS = ["javascript:alert(1)", "JAVASCRIPT:alert(1)", "data:text/html,<script>1</script>", "file:///etc/passwd", "ftp://example.com/x",
+            "https://user:pw@example.com/", "https://user@example.com/", "//example.com/x", "example.com/no-scheme", "https://", "http:///nohost",
+            "https://exa mple.com/", "https://example.com/a b", "https://example.com/\x00", "https://example.com/" + "a" * 300, 5, None, ["https://x.com"]]
+
+
+def test_purchase_url_accepts_only_plain_http_links():
+    s = new()
+    for url in GOOD_URLS:
+        assert spool(s, purchase_url=url)["purchase_url"] == url.strip()
+    for url in BAD_URLS:
+        with pytest.raises(SpoolError):
+            spool(s, purchase_url=url)
+    a = spool(s)
+    assert a["purchase_url"] == ""                                              # optional
+    assert s.update(a["id"], {"purchase_url": "https://example.com/p"})["purchase_url"] == "https://example.com/p"
+    assert s.update(a["id"], {"purchase_url": ""})["purchase_url"] == ""        # can be cleared
+    for url in BAD_URLS:
+        with pytest.raises(SpoolError):
+            s.update(a["id"], {"purchase_url": url})
+    assert s.get(a["id"])["purchase_url"] == ""
+
+
+def test_purchase_url_persists_exports_imports_and_old_files_still_load(tmp_path):
+    s = new(tmp_path)
+    a = spool(s, purchase_url="https://example.com/petg")
+    assert new(tmp_path).get(a["id"])["purchase_url"] == "https://example.com/petg"
+    dump = s.export()
+    assert dump["spools"][0]["purchase_url"] == "https://example.com/petg"
+    t = new()
+    t.import_(dump)
+    assert t.view()["spools"][0]["purchase_url"] == "https://example.com/petg"
+    bad = json.loads(json.dumps(dump))
+    bad["spools"][0]["purchase_url"] = "javascript:alert(1)"
+    with pytest.raises(SpoolError):
+        new().import_(bad)                                                       # a hostile import is refused, not stored
+    old = {"id": "0a0b0c0d", "material": "PETG", "initial_g": 800, "remaining_g": 700, "created": 5}        # a file from before this field existed
+    (tmp_path / "spools.json").write_text(json.dumps({"v": 1, "spools": [old]}))
+    assert new(tmp_path).get("0a0b0c0d")["purchase_url"] == ""
+    # a hand-edited file with a hostile link: that record is dropped, the rest survive
+    evil = {**old, "id": "1a1b1c1d", "purchase_url": "javascript:alert(1)"}
+    (tmp_path / "spools.json").write_text(json.dumps({"v": 1, "spools": [old, evil]}))
+    assert {x["id"] for x in new(tmp_path).view()["spools"]} == {"0a0b0c0d"}
+
+
+def test_the_low_spool_alert_carries_the_link_so_a_notification_can_offer_a_reorder():
+    async def go():
+        s = new(low=100)
+        a = loaded(s, 1, initial=110, name="Blue PETG", material="PETG", purchase_url="https://example.com/petg")
+        cap = Capture()
+        tr = JobTracker(cap, DataStore(None), spools=s)
+        s.set_plan("two.3mf", [{"slot": 1, "grams": 20.0}])
+        for st_ in [status("ready", 0), status("printing", 10), status("completed", 30, progress=100)]:
+            tr.process(st_)
+            await asyncio.sleep(0)
+        await asyncio.sleep(0.05)
+        return [e for e in cap.sent if e["event"] == "spool_low"]
+
+    low = asyncio.run(go())
+    assert len(low) == 1 and low[0]["purchase_url"] == "https://example.com/petg" and low[0]["material"] == "PETG"
+
+
+def test_purchase_url_over_the_api():
+    c, b = client()
+    with c:
+        ok = c.post("/api/spools", json={"material": "PETG", "initial_g": 1000, "purchase_url": "https://example.com/petg"}, headers=H)
+        assert ok.status_code == 200 and ok.json()["purchase_url"] == "https://example.com/petg"
+        for url in ("javascript:alert(1)", "data:text/html,x", "https://u:p@example.com/"):
+            assert c.post("/api/spools", json={"material": "PETG", "initial_g": 1, "purchase_url": url}, headers=H).status_code == 422
+            assert c.put(f"/api/spools/{ok.json()['id']}", json={"purchase_url": url}, headers=H).status_code == 422
+        assert c.get("/api/spools").json()["spools"][0]["purchase_url"] == "https://example.com/petg"
+
+
+def test_material_is_a_real_dropdown_and_links_open_safely():
+    from pathlib import Path
+
+    js = (Path(__file__).parent.parent / "ad5x_monitor/ffdash/static/app.js").read_text()
+    assert "datalist" not in js and "list:" not in js         # a pre-filled text box + datalist only suggests values matching what is typed
+    assert js.count("materialField(") >= 3                      # defined once, used in the spool and slot dialogs
+    assert '"PETG"' in js and "__other" in js
+    assert 'rel: "noopener noreferrer"' in js and 'target: "_blank"' in js and "safeUrl(sp.purchase_url)" in js
+    assert 'x.protocol === "https:" || x.protocol === "http:"' in js

@@ -200,16 +200,30 @@ function renderSlots(st) {
 
 const MATERIALS = ["PLA", "PLA-CF", "PLA Silk", "PETG", "PETG-CF", "ABS", "ASA", "TPU", "PVA", "HIPS", "PC", "PA", "PA-CF"];
 
+// A dropdown of common materials, with "Other..." for anything else.
+function materialField(initial, id) {
+  const sel = h("select", { id, "aria-label": "Material" },
+    MATERIALS.map((m) => h("option", { value: m, text: m, selected: m === initial })), h("option", { value: "__other", text: "Other…" }));
+  const other = h("input", { type: "text", maxlength: "16", placeholder: "material name", "aria-label": "Other material", hidden: true });
+  if (initial && !MATERIALS.includes(initial)) { sel.value = "__other"; other.value = initial; other.hidden = false; }
+  sel.addEventListener("change", () => { other.hidden = sel.value !== "__other"; if (!other.hidden) other.focus(); });
+  return { el: h("span", { class: "mat-field" }, sel, other), get: () => (sel.value === "__other" ? other.value.trim() : sel.value) };
+}
+
+// Only plain http(s) links are ever shown as links.
+function safeUrl(u) {
+  try { const x = new URL(u); return (x.protocol === "https:" || x.protocol === "http:") && !x.username && !x.password ? x : null; } catch (_) { return null; }
+}
+
 async function editSlot(s) {
   const st = state.status;
   if (st && ["heating", "calibrating", "printing", "paused", "pausing"].includes(st.state)) { toast("Slots cannot be edited during a print", true); return; }
-  const mat = h("input", { type: "text", id: "slot-mat", maxlength: "16", value: s.name || "PLA", list: "slot-mats", autocomplete: "off", "aria-label": "Material" });
-  const list = h("datalist", { id: "slot-mats" }, MATERIALS.map((m) => h("option", { value: m })));
+  const mat = materialField(s.name || "PLA", "slot-mat");
   const col = h("input", { type: "color", id: "slot-col", value: SAFE_COLOR.test(s.color) && s.color.length === 7 ? s.color : "#808080", "aria-label": "Color" });
   const body = h("div", {}, h("p", { class: "muted", text: "Changes the label shown on the printer and used to match colors. It does not move any filament." }),
-    h("div", { class: "map" }, h("span", { text: "Material" }), mat, h("span", { text: "Color" }), col), list);
+    h("div", { class: "map" }, h("span", { text: "Material" }), mat.el, h("span", { text: "Color" }), col));
   if (!(await confirmDialog(`Edit slot ${s.id}`, body, "Save"))) return;
-  await act(`api/slots/${s.id}`, { material: mat.value.trim(), color: col.value }, `Slot ${s.id} updated`);
+  await act(`api/slots/${s.id}`, { material: mat.get(), color: col.value }, `Slot ${s.id} updated`);
 }
 
 function renderKv(st) {
@@ -539,6 +553,12 @@ async function loadSpools() {
   renderSpools(); if (state.status) renderSlots(state.status);
 }
 
+function buyLink(sp) {
+  const u = safeUrl(sp.purchase_url);
+  if (!u) return null;
+  return h("div", { class: "spool-link" }, h("a", { href: u.href, target: "_blank", rel: "noopener noreferrer", title: u.href, text: `Bought at ${u.hostname.replace(/^www\./, "")}` }));
+}
+
 function spoolLabel(sp) { return sp.name || [sp.brand, sp.material].filter(Boolean).join(" ") || "Spool"; }
 
 function renderSpools() {
@@ -558,6 +578,7 @@ function renderSpools() {
       h("div", { class: "spool-main" },
         h("div", { class: "name", text: spoolLabel(sp), title: spoolLabel(sp) }),
         h("div", { class: "muted", text: [sp.brand && sp.name ? sp.brand : "", sp.material, sp.notes].filter(Boolean).join(" · ") }),
+        buyLink(sp),
         bar, h("div", { class: low ? "short" : "muted", text: `${Math.round(sp.remaining_g)} g of ${Math.round(sp.initial_g)} g${low ? " · running low" : ""}` })),
       sp.slot ? h("span", { class: "pill pill-busy", text: `Slot ${sp.slot}` }) : null,
       sp.archived ? h("span", { class: "pill", text: "archived" }) : null,
@@ -580,17 +601,18 @@ async function editSpool(sp) {
   const f = (id, props) => h("input", { id: `sp-${id}`, ...props });
   const name = f("name", { type: "text", maxlength: "40", value: sp ? sp.name : "", placeholder: "optional, e.g. Red PLA" });
   const brand = f("brand", { type: "text", maxlength: "40", value: sp ? sp.brand : "" });
-  const mat = f("mat", { type: "text", maxlength: "16", value: sp ? sp.material : "PLA", list: "slot-mats", autocomplete: "off" });
+  const mat = materialField(sp ? sp.material : "PLA", "sp-mat");
   const col = f("col", { type: "color", value: sp && SAFE_COLOR.test(sp.color) ? sp.color : "#808080" });
   const init = f("init", { type: "number", min: "0", max: "10000", step: "1", value: sp ? String(sp.initial_g) : "1000" });
   const left = f("left", { type: "number", min: "0", max: "10000", step: "1", value: sp ? String(sp.remaining_g) : "1000" });
   const notes = f("notes", { type: "text", maxlength: "200", value: sp ? sp.notes : "" });
+  const url = f("url", { type: "url", maxlength: "300", value: sp ? sp.purchase_url || "" : "", placeholder: "https://… where you bought it (optional)", autocomplete: "off" });
   if (!sp) init.addEventListener("input", () => { left.value = init.value; });      // a new spool starts full
-  const body = h("div", {}, h("datalist", { id: "slot-mats" }, MATERIALS.map((m) => h("option", { value: m }))),
-    h("div", { class: "field-grid" }, h("span", { text: "Name" }), name, h("span", { text: "Brand" }), brand, h("span", { text: "Material" }), mat,
-      h("span", { text: "Color" }), col, h("span", { text: "Full spool (g)" }), init, h("span", { text: "Left now (g)" }), left, h("span", { text: "Notes" }), notes));
+  const body = h("div", {},
+    h("div", { class: "field-grid" }, h("span", { text: "Name" }), name, h("span", { text: "Brand" }), brand, h("span", { text: "Material" }), mat.el,
+      h("span", { text: "Color" }), col, h("span", { text: "Full spool (g)" }), init, h("span", { text: "Left now (g)" }), left, h("span", { text: "Bought at" }), url, h("span", { text: "Notes" }), notes));
   if (!(await confirmDialog(sp ? "Edit spool" : "Add spool", body, "Save"))) return;
-  const data = { name: name.value, brand: brand.value, material: mat.value.trim(), color: col.value, initial_g: parseFloat(init.value), remaining_g: parseFloat(left.value), notes: notes.value };
+  const data = { name: name.value, brand: brand.value, material: mat.get(), color: col.value, initial_g: parseFloat(init.value), remaining_g: parseFloat(left.value), notes: notes.value, purchase_url: url.value.trim() };
   if (Number.isNaN(data.initial_g) || Number.isNaN(data.remaining_g)) return toast("Enter the weights in grams", true);
   await spoolAct(sp ? `api/spools/${sp.id}` : "api/spools", data, sp ? "Spool updated" : "Spool added", sp ? "PUT" : undefined);
 }

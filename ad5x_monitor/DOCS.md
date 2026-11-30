@@ -55,7 +55,9 @@ Supports multi-color files; the drawing is a visual aid, not a measurement.
 ## Spools (filament inventory)
 The **Spools** card is a small built-in filament inventory, so you do not need a separate spool-tracking service.
 
-- **Add spool** records the material, color, brand and how much was on it (the *full* weight) and how much is left.
+- **Add spool** records the material (pick from the list, or **Other…**), color, brand, how much was on it (the *full* weight),
+  how much is left, and optionally **Bought at**: a link to where you bought it. The link is shown on the spool
+  ("Bought at example.com") and opens in a new tab; only plain `http://` or `https://` links are accepted.
 - Pick **In slot N** to say which spool is loaded in which material-station slot. The printer cannot tell which
   physical spool is in a slot, so this is up to you. Each slot in the **Filament** card then shows that spool's
   remaining grams, and a note appears if the spool's material differs from the slot's.
@@ -128,7 +130,7 @@ it posts one small JSON message to a URL you choose, so it needs no access to Ho
 | `stalled` | the print says "printing" but neither progress nor layer has moved for **Stalled print alert** minutes (default 20) | `minutes` |
 | `offline` | the printer was unreachable for 2 minutes during a print | `minutes`, last known `progress` and `file` |
 | `reconnected` | it is reachable again after an `offline` alert | `minutes` |
-| `spool_low` | a print ended and the spool in use is at or below the **Low spool alert** weight | `spool`, `slot`, `material`, `color`, `remaining_g`, `threshold_g` |
+| `spool_low` | a print ended and the spool in use is at or below the **Low spool alert** weight | `spool`, `slot`, `material`, `color`, `remaining_g`, `threshold_g`, `purchase_url` (the "Bought at" link, so a notification can offer a reorder) |
 
 Every message also has `state`, `printer`, `file`, `progress`, `layer`, `total_layers`, `elapsed_s` and `time`.
 Each alert is sent once per occurrence. A print that is already running when the add-on starts is not announced,

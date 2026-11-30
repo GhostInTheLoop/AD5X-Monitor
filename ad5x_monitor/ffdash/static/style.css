@@ -127,3 +127,10 @@ dialog::backdrop { background: rgba(0,0,0,.5); }
 .needs .short { color: var(--danger); font-weight: 600; }
 .field-grid { display: grid; grid-template-columns: auto 1fr; gap: 8px 12px; align-items: center; margin-top: 10px; }
 .field-grid input[type=text], .field-grid input[type=number] { width: 100%; }
+
+.mat-field { display: flex; gap: 6px; align-items: center; }
+.mat-field select { flex: 0 1 auto; }
+.mat-field input { width: 130px; }
+.spool-link { font-size: .85rem; }
+.spool-link a { color: var(--accent); }
+.field-grid input[type=url] { width: 100%; }
