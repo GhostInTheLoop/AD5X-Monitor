@@ -36,6 +36,7 @@ def env_from_options(opts: dict) -> dict[str, str]:
         "FF_POLL_SECONDS": str(opts.get("poll_seconds", 5)),
         "FF_MAX_NOZZLE": str(opts.get("max_nozzle", 280)),
         "FF_MAX_BED": str(opts.get("max_bed", 110)),
+        "FF_DATA_DIR": os.environ.get("FF_DATA_DIR", "/data"),
         "FF_INGRESS": "1",
         "FF_BIND": "0.0.0.0",
         "FF_PORT": "8787",

@@ -33,6 +33,26 @@ If more than one printer answers, set the IP address or serial number to choose.
 is to enter the printer's IP address and serial number yourself** (both are on the printer's LAN Mode and
 network screens); discovery is only a convenience.
 
+## Print history
+Every print that ends (finished, cancelled or failed) is added to the **Print history** card: when, file, result,
+duration and estimated filament. The totals line sums them up. The temperature chart is also saved about once a
+minute, so it is still there after a restart.
+
+Both are stored in the add-on's own persistent storage (`/data`), readable only by the add-on, and are removed
+if you uninstall the add-on. File names are part of the history; **Clear** in the card empties the print list.
+Filament weights are the printer's estimates, not measurements. The last 500 prints are kept.
+
+## Preheat and cool down
+The **Preheat** buttons set the nozzle and bed for a material in one click: PLA 210/60, PETG 240/80, ABS 250/100,
+TPU 225/50 (°C, nozzle/bed). They are capped by the **Maximum nozzle/bed** options and work only while the printer
+is idle. **Cool down** turns both heaters off (also idle only; use Cancel to stop a print).
+
+## Speed and fans
+While a print is running you can change the **Speed**, **Part fan** and **Chamber fan** sliders. They are disabled
+otherwise, because the printer ignores them. Changing one keeps the others (Z offset, speed, the other fan) as
+they are. During the first two layers the printer's control library holds the fans at 0%, so fan changes in
+that window have no effect.
+
 ## Upload and print
 Use **Upload…** in the **Files** card, or drop a file on it. Supported files: sliced `.3mf` (one plate),
 `.gcode` and `.gx`, up to 250 MB. The file is first held briefly in the add-on's temporary storage (removed after

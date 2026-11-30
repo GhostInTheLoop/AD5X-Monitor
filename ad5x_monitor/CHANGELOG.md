@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0
+- **Print history:** finished, cancelled and failed prints are listed with duration and estimated filament, and kept
+  across restarts. The temperature chart is also restored after a restart.
+- **Preheat presets** (PLA, PETG, ABS, TPU) and a **Cool down** button, for an idle printer.
+- **Part fan and chamber fan** sliders while printing. Changing a fan keeps the Z offset, speed and other fan.
+- Print alerts now include the estimated filament used for finished, cancelled and failed prints.
+
 ## 0.3.1
 - **Fix: changing the print speed no longer resets the Z offset and fan speeds.** The printer's live-tuning
   command always carries Z offset, speed and both fans together, and the library filled the ones we did not

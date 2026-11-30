@@ -30,6 +30,7 @@ station slots and colors, fans, free disk, lifetime stats, G-code thumbnails, li
 **Manage:** pause / resume / cancel (confirmed), clear platform, LED, speed override, nozzle and bed targets
 (capped), start a print from the printer's file list including AD5X slot mapping (confirmed), upload a sliced 3MF /
 G-code and send it (with slot mapping), edit filament slot material and color.
+**Also:** print history (kept across restarts), preheat presets, and fan controls.
 **Alerts:** optional webhook that reports started / paused / resumed / finished / cancelled / failed.
 
 ## Run
@@ -63,6 +64,7 @@ Prefer putting it behind a VPN or a reverse proxy with HTTPS. Do not expose it t
 | `FF_CHECK_CODE` | required | the printer's LAN-mode check code |
 | `FF_HOST`, `FF_SERIAL` | optional | printer address and serial number; when empty the printer is found on the network |
 | `FF_WEBHOOK_URL` | none | http(s) URL that receives print alerts as JSON |
+| `FF_DATA_DIR` | none | folder for the saved chart and print history (add-on: `/data`); without it history lives in memory |
 | `FF_MAX_UPLOAD_MB` | `250` | largest file accepted by Upload |
 | `FF_SCAN_NETWORK` | none | private network to sweep for the printer, e.g. `192.168.1.0/24` (needed from containers) |
 | `FF_MOCK` | off | simulated printer, no network |

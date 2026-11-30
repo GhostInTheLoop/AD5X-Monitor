@@ -25,6 +25,8 @@ log = logging.getLogger("ffdash")
 audit = logging.getLogger("ffdash.audit")
 STATIC = Path(__file__).parent / "static"
 COOKIE = "ffdash_session"
+# Common starting temperatures (nozzle, bed). Always clamped to the configured maximums.
+PRESETS = {"PLA": (210, 60), "PETG": (240, 80), "ABS": (250, 100), "TPU": (225, 50)}
 CSP = (
     "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
     "connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
@@ -93,6 +95,15 @@ class TempBody(BaseModel):
     value: int
 
 
+class FanBody(BaseModel):
+    fan: str = Field(pattern="^(cooling|chamber)$")
+    percent: int
+
+
+class PresetBody(BaseModel):
+    preset: str = Field(max_length=16)
+
+
 class SlotBody(BaseModel):
     material: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9 +._-]{0,15}$")
     color: str = Field(pattern=r"^#[0-9a-fA-F]{6}$")
@@ -121,6 +132,7 @@ def create_app(settings: Settings, backend: Backend | None = None) -> FastAPI:
     limiter = LoginLimiter()
     camera_slots = asyncio.Semaphore(3)
     store = UploadStore(settings.max_upload_mb * 1024 * 1024)
+    presets = {n: (min(t, settings.max_nozzle), min(b, settings.max_bed)) for n, (t, b) in PRESETS.items()}
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
@@ -207,6 +219,7 @@ def create_app(settings: Settings, backend: Backend | None = None) -> FastAPI:
             "authenticated": (not settings.auth_required) or valid_token(settings, request.cookies.get(COOKIE)),
             "read_only": settings.read_only,
             "limits": {"nozzle": settings.max_nozzle, "bed": settings.max_bed, "speed": [settings.min_speed, settings.max_speed], "upload_mb": settings.max_upload_mb},
+            "presets": {n: {"nozzle": t, "bed": b} for n, (t, b) in presets.items()},
         }
 
     @app.post("/api/login")
@@ -326,6 +339,44 @@ def create_app(settings: Settings, backend: Backend | None = None) -> FastAPI:
         if backend.status().get("state") != "printing":
             raise HTTPException(409, "Speed can only be changed while printing")
         return await run(backend.set_speed(body.percent))
+
+    @app.post("/api/fan")
+    async def fan(body: FanBody, request: Request):
+        need_control(request, f"fan {body.fan}={body.percent}")
+        if not 0 <= body.percent <= 100:
+            raise HTTPException(422, "Fan speed must be 0-100%")
+        if backend.status().get("state") != "printing":
+            raise HTTPException(409, "Fan speed can only be changed while printing")
+        return await run(backend.set_fan(body.fan, body.percent))
+
+    @app.post("/api/preheat")
+    async def preheat(body: PresetBody, request: Request):
+        need_control(request, f"preheat {body.preset[:16]}")
+        if body.preset not in presets:
+            raise HTTPException(422, "Unknown preset")
+        if backend.status().get("state") not in IDLE_STATES:
+            raise HTTPException(409, "Preheating is only available when the printer is idle")
+        nozzle, bed = presets[body.preset]
+        await run(backend.set_temp("nozzle", nozzle))
+        return await run(backend.set_temp("bed", bed))
+
+    @app.post("/api/cooldown")
+    async def cooldown(request: Request):
+        need_control(request, "cooldown")
+        if backend.status().get("state") not in IDLE_STATES:
+            raise HTTPException(409, "Use Cancel to stop a print; cooling down is only for an idle printer")
+        await run(backend.set_temp("nozzle", 0))
+        return await run(backend.set_temp("bed", 0))
+
+    @app.get("/api/prints")
+    async def prints(limit: int = Query(50, ge=1, le=500)):
+        return backend.prints(limit)
+
+    @app.delete("/api/prints")
+    async def clear_prints(request: Request):
+        need_control(request, "clear-print-log")
+        backend.clear_prints()
+        return {"ok": True}
 
     @app.post("/api/temp")
     async def temp(body: TempBody, request: Request):

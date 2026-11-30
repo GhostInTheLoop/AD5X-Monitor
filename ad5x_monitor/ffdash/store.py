@@ -1,0 +1,115 @@
+"""Small persistent store: the temperature history and the print log.
+
+Everything lives in one directory (the add-on's persistent /data, or FF_DATA_DIR standalone). Without a
+directory the print log is kept in memory for the session only and the history is not saved.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import os
+import tempfile
+import time
+from pathlib import Path
+from typing import Any
+
+log = logging.getLogger("ffdash.store")
+
+HISTORY_MAX_AGE = 3600  # seconds of temperature history worth restoring
+
+
+class DataStore:
+    def __init__(self, directory: Path | str | None, max_prints: int = 500) -> None:
+        self.dir = Path(directory) if directory else None
+        self.max_prints = max_prints
+        self._mem: list[dict[str, Any]] = []
+        if self.dir:
+            self.dir.mkdir(parents=True, exist_ok=True)
+
+    # ---- temperature history
+    @property
+    def _history_path(self) -> Path | None:
+        return self.dir / "history.json" if self.dir else None
+
+    def load_history(self, now: float | None = None) -> list[dict[str, Any]]:
+        p = self._history_path
+        if not p or not p.exists():
+            return []
+        try:
+            data = json.loads(p.read_text())
+        except (OSError, ValueError):
+            log.warning("Ignoring unreadable history file")
+            return []
+        cutoff = (now or time.time()) - HISTORY_MAX_AGE
+        return [s for s in data if isinstance(s, dict) and isinstance(s.get("t"), (int, float)) and s["t"] >= cutoff]
+
+    def save_history(self, samples: list[dict[str, Any]]) -> None:
+        p = self._history_path
+        if p:
+            self._atomic_write(p, json.dumps(samples))
+
+    # ---- print log
+    @property
+    def _prints_path(self) -> Path | None:
+        return self.dir / "prints.jsonl" if self.dir else None
+
+    def add_print(self, rec: dict[str, Any]) -> None:
+        p = self._prints_path
+        if not p:
+            self._mem.append(rec)
+            del self._mem[: -200]
+            return
+        try:
+            with open(p, "a", encoding="utf-8") as fh:
+                fh.write(json.dumps(rec) + "\n")
+            os.chmod(p, 0o600)
+            if sum(1 for _ in open(p, encoding="utf-8")) > self.max_prints + 100:  # trim occasionally, not on every write
+                self._atomic_write(p, "".join(json.dumps(r) + "\n" for r in self._read_prints()[-self.max_prints:]))
+        except OSError as err:
+            log.warning("Could not record the print: %s", err.__class__.__name__)
+
+    def _read_prints(self) -> list[dict[str, Any]]:
+        p = self._prints_path
+        if not p:
+            return list(self._mem)
+        out: list[dict[str, Any]] = []
+        try:
+            for line in open(p, encoding="utf-8"):
+                try:
+                    rec = json.loads(line)
+                except ValueError:
+                    continue  # a torn or corrupt line must not hide the rest
+                if isinstance(rec, dict):
+                    out.append(rec)
+        except OSError:
+            pass
+        return out
+
+    def prints(self, limit: int = 50) -> dict[str, Any]:
+        recs = self._read_prints()
+        done = [r for r in recs if r.get("result") == "finished"]
+        totals = {
+            "count": len(recs), "finished": len(done),
+            "hours": round(sum(float(r.get("duration_s") or 0) for r in recs) / 3600, 1),
+            "filament_g": round(sum(float(r.get("filament_g") or 0) for r in recs), 1),
+        }
+        return {"items": list(reversed(recs))[: max(1, min(limit, 500))], "totals": totals}
+
+    def clear_prints(self) -> None:
+        self._mem.clear()
+        p = self._prints_path
+        if p:
+            try:
+                p.unlink()
+            except FileNotFoundError:
+                pass
+
+    def _atomic_write(self, path: Path, text: str) -> None:
+        try:
+            fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".")
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(text)
+            os.chmod(tmp, 0o600)
+            os.replace(tmp, path)
+        except OSError as err:
+            log.warning("Could not save %s: %s", path.name, err.__class__.__name__)

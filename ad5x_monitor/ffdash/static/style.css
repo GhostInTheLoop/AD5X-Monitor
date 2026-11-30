@@ -86,3 +86,10 @@ dialog::backdrop { background: rgba(0,0,0,.5); }
 .card.dropping { outline: 2px dashed var(--accent); outline-offset: -6px; }
 .warn-list { margin: 8px 0 0; padding-left: 18px; color: var(--warn); }
 .info-line { margin: 4px 0; }
+
+.preset-btns { display: inline-flex; gap: 6px; flex-wrap: wrap; }
+.btn.small { padding: 4px 10px; font-size: .85rem; }
+.slider input:disabled { opacity: .45; }
+#history li { flex-wrap: wrap; }
+#history .when { color: var(--muted); font-size: .8rem; min-width: 130px; }
+#history .stats { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }

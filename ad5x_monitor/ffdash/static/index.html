@@ -57,6 +57,10 @@
       </div>
       <canvas id="chart" width="640" height="180" aria-label="Temperature history"></canvas>
       <div class="legend"><span class="dot c-nozzle"></span>Nozzle <span class="dot c-bed"></span>Bed <span id="leg-chamber"><span class="dot c-chamber"></span>Chamber</span> <span class="muted">dashed = target</span></div>
+      <div class="inline-form control-only" id="preset-row">
+        <span class="muted">Preheat</span><span id="presets" class="preset-btns"></span>
+        <button class="btn btn-ghost" type="button" id="cooldown">Cool down</button>
+      </div>
       <form id="temp-form" class="inline-form control-only">
         <label>Set <select id="temp-target"><option value="nozzle">nozzle</option><option value="bed">bed</option></select></label>
         <input id="temp-value" type="number" min="0" step="1" inputmode="numeric" aria-label="Target temperature">
@@ -78,12 +82,21 @@
       <div class="control-only ctl">
         <label class="switch"><input type="checkbox" id="led"><span>LED light</span></label>
         <label class="slider">Speed <input type="range" id="speed" step="5"><output id="speed-out"></output></label>
+        <label class="slider">Part fan <input type="range" id="fan-cooling" min="0" max="100" step="5"><output id="fan-cooling-out"></output></label>
+        <label class="slider">Chamber fan <input type="range" id="fan-chamber" min="0" max="100" step="5"><output id="fan-chamber-out"></output></label>
+        <div id="tune-note" class="muted" hidden>Speed and fans can be changed while a print is running.</div>
       </div>
     </section>
 
     <section class="card wide" id="card-cam" aria-labelledby="h-cam" hidden>
       <h2 id="h-cam">Camera</h2>
       <img id="cam" class="cam" alt="Live camera">
+    </section>
+
+    <section class="card wide" id="card-history" aria-labelledby="h-hist">
+      <div class="job-head"><h2 id="h-hist">Print history</h2><button class="btn btn-ghost control-only" id="hist-clear">Clear</button></div>
+      <div id="hist-summary" class="muted"></div>
+      <ul id="history" class="files"></ul>
     </section>
 
     <section class="card wide" id="card-files" aria-labelledby="h-files">
