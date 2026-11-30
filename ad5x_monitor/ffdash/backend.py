@@ -61,6 +61,9 @@ def sniff_image_type(data: bytes) -> str:
 class RealBackend:
     def __init__(self, settings: Settings) -> None:
         self.s = settings
+        self.host = settings.printer_host          # may be filled in (and refreshed) by discovery
+        self.serial = settings.serial
+        self._auto_host = not settings.printer_host  # follow the printer if its IP changes
         self.camera_url = ""
         self._client: Any = None
         self._task: asyncio.Task | None = None
@@ -87,7 +90,7 @@ class RealBackend:
             await session.close()
 
     def _scrub(self, text: str) -> str:
-        for secret in (self.s.serial, self.s.check_code):
+        for secret in (self.s.serial, self.serial, self.s.check_code):
             if secret:
                 text = text.replace(secret, "<redacted>")
         return text
@@ -100,7 +103,9 @@ class RealBackend:
         while True:
             try:
                 if self._client is None:
-                    client = FlashForgeClient(self.s.printer_host, self.s.serial, self.s.check_code)
+                    if not (self.host and self.serial):
+                        await self._resolve()
+                    client = FlashForgeClient(self.host, self.serial, self.s.check_code)
                     self._client = client
                     if not await client.initialize():
                         raise RuntimeError("Printer did not accept the connection (check LAN mode, serial and check code)")
@@ -130,16 +135,32 @@ class RealBackend:
                 log.warning("poll failed: %s", msg)
                 self._status = {**self._status, "connected": False, "error": msg}
                 await self._close_client()
+                if self._auto_host:
+                    self.host = ""  # look for it again; the serial number keeps us on the right printer
                 await asyncio.sleep(delay)
                 delay = min(delay * 2, 30.0)
 
+    async def _resolve(self) -> None:
+        """Find the printer's address (and serial number) when they were not configured."""
+        from .discovery import choose, find_printers
+
+        log.info("Looking for the printer on the network...")
+        found = await find_printers(self.s, self.host)
+        pick, why = choose(found, self.serial, self.host)
+        if pick is None:
+            raise RuntimeError(why)
+        if not (pick.serial or self.serial):
+            raise RuntimeError("The printer did not report a serial number; set it in the settings")
+        self.host, self.serial = pick.ip, self.serial or pick.serial
+        log.info("Found %s '%s' at %s", pick.model, pick.name, pick.ip)
+
     def _camera_url(self, info: Any) -> str:
         """Only ever proxy a stream on the printer itself (no SSRF via a crafted URL)."""
-        default = f"http://{self.s.printer_host}:8080/?action=stream"
+        default = f"http://{self.host}:8080/?action=stream"
         url = getattr(info, "camera_stream_url", "") or ""
         try:
             u = urlparse(url)
-            if u.scheme == "http" and u.hostname == self.s.printer_host:
+            if u.scheme == "http" and u.hostname == self.host:
                 return url
         except ValueError:
             pass

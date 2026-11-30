@@ -215,8 +215,10 @@ def test_addon_options_map_to_settings(tmp_path):
     s = Settings.from_env(env)
     assert (s.printer_host, s.serial, s.check_code, s.read_only, s.poll_seconds) == ("192.168.1.50", "SN1", "12345678", True, 7)
     assert s.ingress and s.bind == "0.0.0.0" and s.max_nozzle == 260 and s.password is None
-    with pytest.raises(ConfigError):  # incomplete options give a clear startup error
+    with pytest.raises(ConfigError):  # no check code gives a clear startup error
         Settings.from_env(run.env_from_options({"printer_host": "", "serial_number": "", "check_code": ""}))
+    s2 = Settings.from_env(run.env_from_options({"check_code": "12345678", "scan_network": "192.168.1.0/24"}))
+    assert s2.printer_host == "" and s2.serial == "" and s2.scan_network == "192.168.1.0/24"
 
 
 def test_frontend_uses_relative_urls_only():

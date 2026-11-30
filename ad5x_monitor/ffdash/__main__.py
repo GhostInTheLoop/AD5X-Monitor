@@ -19,7 +19,7 @@ def main() -> None:
     logging.getLogger("ffdash").info(
         "Starting on http://%s:%s (%s, %s)",
         settings.bind, settings.port,
-        "MOCK printer" if settings.mock else f"printer {settings.printer_host}",
+        "MOCK printer" if settings.mock else (f"printer {settings.printer_host}" if settings.printer_host else "printer found by discovery"),
         "read-only" if settings.read_only else "controls enabled",
     )
     uvicorn.run(create_app(settings), host=settings.bind, port=settings.port, log_level="info", access_log=False)

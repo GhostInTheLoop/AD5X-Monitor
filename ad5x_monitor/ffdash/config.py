@@ -50,6 +50,8 @@ class Settings:
     # Home Assistant ingress: HA authenticates the user, so only HA's proxy may connect.
     ingress: bool = False
     ingress_peer: str = "172.30.32.2"
+    # Optional private network to sweep for the printer, e.g. 192.168.1.0/24.
+    scan_network: str = ""
 
     @property
     def auth_required(self) -> bool:
@@ -76,23 +78,22 @@ class Settings:
             session_secret=e.get("FF_SESSION_SECRET") or secrets.token_hex(32),
             ingress=_flag(e.get("FF_INGRESS")),
             ingress_peer=e.get("FF_INGRESS_PEER", "172.30.32.2").strip(),
+            scan_network=e.get("FF_SCAN_NETWORK", "").strip(),
         )
         s.validate(insecure_ok=_flag(e.get("FF_INSECURE_ALLOW_NO_AUTH")))
         return s
 
     def validate(self, insecure_ok: bool = False) -> None:
         if not self.mock:
-            missing = [
-                n
-                for n, v in (
-                    ("FF_HOST", self.printer_host),
-                    ("FF_SERIAL", self.serial),
-                    ("FF_CHECK_CODE", self.check_code),
-                )
-                if not v
-            ]
-            if missing:
-                raise ConfigError("Missing required settings: " + ", ".join(missing))
+            # Host and serial may be left empty: the printer is then found on the network.
+            if not self.check_code:
+                raise ConfigError("Missing required setting: FF_CHECK_CODE")
+            from .discovery import parse_network
+
+            try:
+                parse_network(self.scan_network)
+            except ValueError as err:
+                raise ConfigError(str(err)) from err
         if not is_loopback(self.bind) and not self.auth_required and not self.ingress and not insecure_ok:
             raise ConfigError(
                 f"Refusing to listen on {self.bind} without a password. Set FF_DASH_PASSWORD "

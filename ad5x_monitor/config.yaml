@@ -1,5 +1,5 @@
 name: AD5X Monitor
-version: "0.1.0"
+version: "0.2.0"
 slug: ad5x_monitor
 description: Monitor and manage a FlashForge AD5X from the Home Assistant sidebar
 url: https://github.com/GhostInTheLoop/AD5X-Monitor
@@ -18,17 +18,19 @@ panel_title: AD5X
 # The panel can cancel prints and heat the nozzle, so only HA administrators see it.
 panel_admin: true
 options:
+  check_code: ""
   printer_host: ""
   serial_number: ""
-  check_code: ""
+  scan_network: ""
   read_only: false
   poll_seconds: 5
   max_nozzle: 280
   max_bed: 110
 schema:
-  printer_host: str
-  serial_number: str
   check_code: password
+  printer_host: str?
+  serial_number: str?
+  scan_network: str?
   read_only: bool
   poll_seconds: int(2,60)
   max_nozzle: int(150,350)
