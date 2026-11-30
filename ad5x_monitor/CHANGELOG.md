@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.0
+- **From your slicer:** sliced files saved into a shared folder (default `/share/orcaslicer`, mounted read-only) are
+  listed in the Files card; **Send…** runs them through the usual review dialog (preview, slot mapping, spool check).
+  Only plain files are offered (no links, sub-folders or hidden files) and the folder is never modified.
+- Optional **Slicer web address** adds an **Open OrcaSlicer** link.
+
 ## 0.7.3
 - **Rolling backups of the spool list.** A copy of the previous list is kept before it is overwritten (at most every
   10 minutes, and always before a delete, an import over the list, or a restore); the newest 10 are kept. If the spool

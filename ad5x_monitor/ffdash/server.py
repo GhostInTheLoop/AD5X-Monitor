@@ -21,6 +21,7 @@ from pydantic import BaseModel, Field
 from .events import ACTIVE
 from .backend import IDLE_STATES, Backend, CommandError, make_backend, sniff_image_type
 from .config import Settings, is_loopback
+from .slicer import SlicerFolder
 from .spools import SpoolError
 from .toolpath import pack
 from .uploads import UploadError, UploadStore
@@ -113,6 +114,10 @@ class SlotBody(BaseModel):
     color: str = Field(pattern=r"^#[0-9a-fA-F]{6}$")
 
 
+class StageSlicerBody(BaseModel):
+    name: str = Field(min_length=1, max_length=255)
+
+
 class SendBody(BaseModel):
     start: bool = False
     leveling: bool = True
@@ -136,6 +141,7 @@ def create_app(settings: Settings, backend: Backend | None = None) -> FastAPI:
     limiter = LoginLimiter()
     camera_slots = asyncio.Semaphore(3)
     store = UploadStore(settings.max_upload_mb * 1024 * 1024)
+    slicer = SlicerFolder(settings.slicer_dir, settings.max_upload_mb * 1024 * 1024)
     presets = {n: (min(t, settings.max_nozzle), min(b, settings.max_bed)) for n, (t, b) in PRESETS.items()}
 
     @asynccontextmanager
@@ -223,6 +229,7 @@ def create_app(settings: Settings, backend: Backend | None = None) -> FastAPI:
             "authenticated": (not settings.auth_required) or valid_token(settings, request.cookies.get(COOKIE)),
             "read_only": settings.read_only,
             "storage": backend.health.snapshot(),
+            "slicer_url": settings.slicer_url,
             "limits": {"nozzle": settings.max_nozzle, "bed": settings.max_bed, "speed": [settings.min_speed, settings.max_speed], "upload_mb": settings.max_upload_mb},
             "presets": {n: {"nozzle": t, "bed": b} for n, (t, b) in presets.items()},
         }
@@ -492,6 +499,25 @@ def create_app(settings: Settings, backend: Backend | None = None) -> FastAPI:
         try:
             declared = int(request.headers["content-length"]) if request.headers.get("content-length", "").isdigit() else None
             item = await store.receive(name, request.stream(), declared)
+        except UploadError as err:
+            raise HTTPException(err.status, str(err)) from err
+        return {"id": item.id, "size": item.size, **item.info}
+
+    @app.get("/api/slicer-files")
+    async def slicer_files():
+        return {"enabled": slicer.enabled, "available": slicer.available(), "files": slicer.list()}
+
+    @app.post("/api/slicer-files/stage")
+    async def stage_slicer_file(body: StageSlicerBody, request: Request):
+        """Hand a file from the slicer folder to the normal upload staging (same checks as a browser upload)."""
+        need_control(request, f"stage-slicer-file {body.name[:80]!r}")
+        st = backend.status()
+        if st.get("caps", {}).get("creator5"):
+            raise HTTPException(409, "Uploading is not supported on Creator 5 series printers")
+        if st.get("state") not in IDLE_STATES:
+            raise HTTPException(409, "Printer is busy")
+        try:
+            item = await store.receive(body.name, slicer.chunks(body.name), slicer.size_of(body.name))
         except UploadError as err:
             raise HTTPException(err.status, str(err)) from err
         return {"id": item.id, "size": item.size, **item.info}

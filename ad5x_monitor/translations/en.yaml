@@ -23,6 +23,12 @@ configuration:
   spool_low_g:
     name: Low spool alert (grams)
     description: Send a "spool_low" alert when the spool in use drops to this many grams or less. 0 turns it off.
+  slicer_folder:
+    name: Slicer export folder
+    description: Folder (read-only) where your slicer saves sliced files, so they appear under "From your slicer". Leave empty to turn this off.
+  slicer_url:
+    name: Slicer web address (optional)
+    description: Address of your slicer's web page, for example https://homeassistant.local:3001 for the OrcaSlicer add-on. Adds an "Open OrcaSlicer" link.
   read_only:
     name: Read-only
     description: Turn off every control (pause, cancel, temperatures, start print) and only monitor.

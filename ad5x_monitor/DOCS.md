@@ -17,6 +17,8 @@
 | Max nozzle / bed | Upper limits for temperature targets; set them for your printer |
 | Bed cooled alert | Temperature (°C) the bed must drop to after a print for the `cooled` alert (default 40) |
 | Stalled print alert | Minutes without progress before the `stalled` alert (default 20) |
+| Slicer export folder | Folder (read-only) your slicer saves sliced files into (default `/share/orcaslicer`); empty turns it off |
+| Slicer web address | Optional address of your slicer's web page, shown as an **Open OrcaSlicer** link |
 | Low spool alert | Grams at or below which the spool in use counts as low (default 50, 0 = off) |
 
 Start the add-on, then open **AD5X** in the sidebar.
@@ -51,6 +53,18 @@ Details and limits: G-code is read as plain text and never run, up to 80 MB and 
 files are thinned (every few layers, the true layer count is kept); arcs are drawn as curves; the drawing is used
 only if its layer count matches what the printer reports. The last 20 drawings are kept in the add-on's persistent storage.
 Supports multi-color files; the drawing is a visual aid, not a measurement.
+
+## From your slicer
+If you slice with OrcaSlicer in its own add-on (or any slicer that can save into a shared folder), sliced files saved
+into the **Slicer export folder** (default `/share/orcaslicer`) appear under **From your slicer** in the Files card.
+**Send…** opens the same review dialog as an upload (preview, colors mapped to slots, spool check), and nothing reaches
+the printer until you confirm.
+
+- The folder is mounted **read-only**: this add-on never writes to or deletes from it, so your exported files stay put.
+- Only plain `.3mf`, `.gcode` and `.gx` files directly in the folder are offered, up to the upload size limit. Links,
+  sub-folders, hidden files and unreadable files are ignored. Set the option empty to turn this off.
+- Set **Slicer web address** (for example `https://homeassistant.local:3001`) to add an **Open OrcaSlicer** link that
+  opens the slicer in a new tab. Only plain `http://` or `https://` addresses are accepted.
 
 ## Spools (filament inventory)
 The **Spools** card is a small built-in filament inventory, so you do not need a separate spool-tracking service.

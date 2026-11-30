@@ -469,7 +469,12 @@ async function uploadFlow(file) {
   try { info = await putFile(file, (p) => { status.textContent = `Uploading ${file.name}… ${Math.round(p * 100)}%`; }); }
   catch (e) { status.hidden = true; if (e.status !== 401) toast(e.message, true); return; }
   status.hidden = true;
+  await sendFlow(info);
+}
 
+// Review a staged file (from a browser upload or the slicer folder), map colours to slots and send it.
+async function sendFlow(info) {
+  const st = state.status, status = $("upload-status");
   const slots = (st.station && st.station.slots) || [];
   const body = h("div", {}, h("p", {}, h("strong", { text: info.name })));
   if (info.has_preview) body.append(h("img", { class: "upload-preview", alt: "Preview of the sliced model", src: `api/uploads/${info.id}/preview` }));
@@ -508,6 +513,41 @@ async function uploadFlow(file) {
 }
 
 const fmtBytes = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+
+// ------------------------------------------------------------ files exported from a slicer into the shared folder
+async function loadSlicerFiles() {
+  let d; try { d = await api("api/slicer-files"); } catch (_) { return; }
+  const box = $("slicer-box"), list = $("slicer-files"), empty = $("slicer-empty");
+  const link = $("slicer-open"), url = safeUrl(state.cfg.slicer_url || "");
+  link.hidden = !url;
+  if (url) link.href = url.href;
+  box.hidden = !d.enabled && !url;
+  if (!d.enabled) { list.replaceChildren(); empty.hidden = true; return; }
+  list.replaceChildren();
+  empty.hidden = d.files.length > 0;
+  empty.textContent = d.available ? "Nothing exported yet. Save a sliced .3mf or .gcode into the slicer's export folder and it appears here."
+    : "The slicer export folder was not found yet. It is created when the OrcaSlicer add-on starts.";
+  for (const f of d.files) {
+    list.append(h("li", {},
+      h("div", { class: "meta" }, h("div", { class: "name", text: f.name, title: f.name }),
+        h("div", { class: "muted", text: `${fmtBytes(f.size)} · ${new Date(f.mtime * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}` })),
+      h("button", { class: "btn file-start", type: "button", text: "Send…", onclick: () => stageSlicerFile(f.name) })));
+  }
+}
+
+async function stageSlicerFile(name) {
+  const st = state.status;
+  if (state.cfg.read_only) return toast("Dashboard is in read-only mode", true);
+  if (!st || !IDLE.includes(st.state)) return toast("Printer is busy", true);
+  if (st.caps.creator5) return toast("Uploading is not supported for this model", true);
+  const status = $("upload-status"); status.hidden = false; status.textContent = `Reading ${name}…`;
+  let info;
+  try { info = await api("api/slicer-files/stage", { name }); }
+  catch (e) { status.hidden = true; if (e.status !== 401) toast(e.message, true); return; }
+  status.hidden = true;
+  await sendFlow(info);
+}
+$("slicer-refresh").addEventListener("click", loadSlicerFiles);
 
 $("upload-btn").addEventListener("click", () => $("upload-input").click());
 $("upload-input").addEventListener("change", (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) uploadFlow(f); });
@@ -716,8 +756,8 @@ async function start() {
   const sp = $("speed"); sp.min = state.cfg.limits.speed[0]; sp.max = state.cfg.limits.speed[1];
   temp.max = state.cfg.limits.nozzle;
   buildPresets();
-  await Promise.all([refreshStatus(), refreshHistory(), loadFiles(), loadHistory(), loadSpools()]);
-  state.timers.push(setInterval(refreshStatus, 2000), setInterval(refreshHistory, 10000), setInterval(loadHistory, 60000), setInterval(loadSpools, 60000));
+  await Promise.all([refreshStatus(), refreshHistory(), loadFiles(), loadHistory(), loadSpools(), loadSlicerFiles()]);
+  state.timers.push(setInterval(refreshStatus, 2000), setInterval(refreshHistory, 10000), setInterval(loadHistory, 60000), setInterval(loadSpools, 60000), setInterval(() => { if (!document.hidden) loadSlicerFiles(); }, 15000));
 }
 
 // ------------------------------------------------------------ controls
