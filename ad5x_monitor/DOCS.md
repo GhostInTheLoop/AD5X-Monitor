@@ -26,8 +26,12 @@ scan** (for example `192.168.1.0/24`) and it will ask every address in that rang
 ranges up to a /22 are accepted. The log lists what was found, for example
 `Found AD5X 'name' at 192.168.1.50`.
 
-If more than one printer answers, set the IP address or serial number to choose. If you already know the
-IP address, setting it is the simplest option.
+If you set the printer's IP address but not its serial number, the add-on reads the serial number from the
+printer directly over its control port (8899). This briefly logs in and out of the printer's control session.
+
+If more than one printer answers, set the IP address or serial number to choose. **The most reliable setup
+is to enter the printer's IP address and serial number yourself** (both are on the printer's LAN Mode and
+network screens); discovery is only a convenience.
 
 ## Security
 - The panel is served only through Home Assistant ingress. No port is published, and the add-on

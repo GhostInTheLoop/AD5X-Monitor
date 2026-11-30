@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.1
+- With a printer IP set and no serial number, the serial is now read over the printer's TCP control port
+  (8899), which works from the add-on container. Previously this relied on UDP discovery, which some printers
+  do not answer when addressed directly.
+- A clearer message (and a hint to enter the serial number) when the serial cannot be read.
+- A stray trailing full stop in "Network to scan" is ignored, and invalid values now show an example.
+
 ## 0.2.0
 - The printer is now found automatically: the IP address and serial number are optional. Set "Network to scan"
   (for example 192.168.1.0/24) because broadcast discovery cannot leave the add-on container.

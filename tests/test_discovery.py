@@ -132,3 +132,83 @@ def test_backend_reads_serial_for_a_known_host(monkeypatch):
     b = RealBackend(s)
     asyncio.run(b._resolve())
     assert seen["hint"] == "192.168.1.50" and b.serial == "SNREAD" and not b._auto_host
+
+
+# ---------------------------------------------------------------- serial over the TCP control port
+
+M115 = (b"CMD M115 Received.\r\nMachine Type: Flashforge AD5X\r\nMachine Name: Shop printer\r\n"
+        b"Firmware: v3.1.8\r\nSN: SNTCP00042\r\nX: 220 Y: 220 Z: 220\r\nTool count: 1\r\nMac Address:aa:bb:cc:dd:ee:ff\r\nok\r\n")
+
+
+async def tcp_server(commands, respond=True):
+    async def handle(reader, writer):
+        while data := await reader.readline():
+            cmd = data.decode().strip()
+            commands.append(cmd)
+            if not respond:
+                continue
+            writer.write(M115 if cmd == "~M115" else b"CMD %s Received.\r\nControl Success.\r\nok\r\n" % cmd.encode())
+            await writer.drain()
+        writer.close()
+    server = await asyncio.start_server(handle, "127.0.0.1", 0)
+    return server, server.sockets[0].getsockname()[1]
+
+
+def test_tcp_identity_reads_serial_and_logs_out():
+    from ffdash.discovery import tcp_identity
+
+    async def go():
+        cmds = []
+        server, port = await tcp_server(cmds)
+        try:
+            return await tcp_identity("127.0.0.1", port=port), cmds
+        finally:
+            server.close()
+
+    found, cmds = asyncio.run(go())
+    assert found == Found(name="Shop printer", ip="127.0.0.1", serial="SNTCP00042", model="AD5X")
+    assert cmds == ["~M601 S1", "~M115", "~M602"]  # logs in, reads, and releases the control session
+
+
+def test_tcp_identity_gives_up_quietly():
+    from ffdash.discovery import tcp_identity
+
+    async def go():
+        assert await tcp_identity("127.0.0.1", port=1, timeout=1.0) is None  # nothing listening
+        cmds = []
+        server, port = await tcp_server(cmds, respond=False)
+        try:
+            return await tcp_identity("127.0.0.1", port=port, timeout=1.0)
+        finally:
+            server.close()
+
+    assert asyncio.run(go()) is None
+
+
+def test_known_host_uses_tcp_before_udp(monkeypatch):
+    async def fake_tcp(host, **kw):
+        return Found("AD5X", host, "SNVIATCP", "AD5X")
+
+    async def boom(*a, **kw):
+        raise AssertionError("UDP must not be needed when TCP answers")
+
+    monkeypatch.setattr(discovery, "tcp_identity", fake_tcp)
+    monkeypatch.setattr(discovery, "sweep", boom)
+    out = asyncio.run(discovery.find_printers(Settings(check_code="12345678", printer_host="192.168.3.31"), "192.168.3.31"))
+    assert out == [Found("AD5X", "192.168.3.31", "SNVIATCP", "AD5X")]
+
+
+def test_unreadable_serial_gives_actionable_message(monkeypatch):
+    async def none(*a, **kw):
+        return []
+
+    monkeypatch.setattr(discovery, "find_printers", none)
+    b = RealBackend(Settings(check_code="12345678", printer_host="192.168.3.31"))
+    with pytest.raises(RuntimeError, match="Enter the serial number"):
+        asyncio.run(b._resolve())
+
+
+def test_network_typo_is_forgiven_or_explained():
+    assert str(parse_network("192.168.3.0/24.")) == "192.168.3.0/24"   # trailing full stop from a sentence
+    with pytest.raises(ValueError, match="Use a form like"):
+        parse_network("192.168.3")
