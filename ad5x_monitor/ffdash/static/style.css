@@ -79,3 +79,10 @@ dialog::backdrop { background: rgba(0,0,0,.5); }
 .readonly .control-only, .readonly #job-actions, .readonly .file-start { display: none !important; }
 @media (max-width: 520px) { .job-body { flex-direction: column; align-items: stretch; } .thumb { width: 72px; height: 72px; } main { padding: 12px; } }
 @media (prefers-reduced-motion: reduce) { .bar-fill { transition: none; } }
+
+.head-actions { display: flex; gap: 8px; }
+#upload-status { margin: 6px 0; font-variant-numeric: tabular-nums; }
+#drop-hint { font-size: .85rem; margin-bottom: 8px; }
+.card.dropping { outline: 2px dashed var(--accent); outline-offset: -6px; }
+.warn-list { margin: 8px 0 0; padding-left: 18px; color: var(--warn); }
+.info-line { margin: 4px 0; }

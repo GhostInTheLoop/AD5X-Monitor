@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import random
+import re
 import struct
 import time
 import zlib
@@ -21,6 +22,7 @@ from .events import JobEvents, Notifier
 
 log = logging.getLogger("ffdash.backend")
 
+_HEX6 = re.compile(r"^#[0-9A-Fa-f]{6}$")
 HISTORY_LEN = 720  # ~1 hour at the default 5 s poll
 IDLE_STATES = {"ready", "completed", "cancelled"}
 
@@ -47,6 +49,7 @@ class Backend(Protocol):
     async def set_temp(self, target: str, value: int) -> bool: ...
     async def start_print(self, name: str, leveling: bool, mapping: dict[int, int]) -> bool: ...
     async def configure_slot(self, slot: int, material: str, color: str) -> bool: ...
+    async def upload(self, path: str, start: bool, leveling: bool, tools: list[dict[str, Any]], mapping: dict[int, int]) -> bool: ...
 
 
 def sniff_image_type(data: bytes) -> str:
@@ -373,6 +376,32 @@ class RealBackend:
             ok = await (tc.set_bed_temp(value) if value else tc.cancel_bed_temp())
         return await self._done(ok)
 
+    async def upload(self, path: str, start: bool, leveling: bool, tools: list[dict[str, Any]], mapping: dict[int, int]) -> bool:
+        """Send a staged file to the printer (and optionally start it)."""
+        from flashforge.models import AD5XMaterialMapping, AD5XUploadParams
+
+        c = self._need_client()
+        caps = self._status.get("caps", {})
+        if caps.get("creator5"):
+            raise CommandError("Uploading is not supported on Creator 5 series printers")
+        if not caps.get("ad5x"):
+            return await self._done(await c.job_control.upload_file(path, start, leveling))
+        slots = {s["id"]: s for s in (self._status.get("station") or {}).get("slots", [])}
+        maps = []
+        for tool in tools or [{"tool_id": 0, "color": "", "material": ""}]:
+            slot = slots.get(mapping.get(tool["tool_id"]))
+            if slot is None or not slot["has_filament"]:
+                raise CommandError(f"Tool {tool['tool_id'] + 1} needs a loaded slot")
+            slot_color = slot["color"] if _HEX6.match(slot["color"] or "") else "#FFFFFF"
+            tool_color = tool["color"] if _HEX6.match(tool.get("color") or "") else slot_color
+            maps.append(AD5XMaterialMapping(
+                tool_id=tool["tool_id"], slot_id=slot["id"], material_name=slot["name"] or tool.get("material") or "PLA",
+                tool_material_color=tool_color, slot_material_color=slot_color))
+        params = AD5XUploadParams(
+            file_path=path, start_print=start, leveling_before_print=leveling, flow_calibration=False,
+            first_layer_inspection=False, time_lapse_video=False, material_mappings=maps)
+        return await self._done(await c.job_control.upload_file_ad5x(params))
+
     async def configure_slot(self, slot: int, material: str, color: str) -> bool:
         """Set a material-station slot's material and color label. Moves no filament."""
         if not self._status.get("station"):
@@ -573,6 +602,23 @@ class MockBackend:
     async def set_temp(self, target: str, value: int) -> bool:
         self.calls.append(("temp", target, value))
         setattr(self, "nozzle_t" if target == "nozzle" else "bed_t", float(value))
+        return True
+
+    async def upload(self, path: str, start: bool, leveling: bool, tools: list[dict[str, Any]], mapping: dict[int, int]) -> bool:
+        from pathlib import Path
+
+        slots = {s["id"]: s for s in self.slots}
+        for t in tools or [{"tool_id": 0}]:
+            s = slots.get(mapping.get(t["tool_id"]))
+            if not s or not s["has_filament"]:
+                raise CommandError(f"Tool {t['tool_id'] + 1} needs a loaded slot")
+        name = Path(path).name
+        self.calls.append(("upload", name, start, leveling, dict(mapping), Path(path).read_bytes()[:16]))
+        if not any(f["name"] == name for f in self._files):
+            self._files.append({"name": name, "print_time_s": None, "weight_g": None, "multicolor": bool(tools), "tools": []})
+        if start:
+            self.file, self.state, self.progress = name, "printing", 0.0
+            self.nozzle_t, self.bed_t = 215.0, 60.0
         return True
 
     async def configure_slot(self, slot: int, material: str, color: str) -> bool:

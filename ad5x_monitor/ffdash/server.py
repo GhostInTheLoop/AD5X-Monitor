@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 import aiohttp
-from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field
 from .events import ACTIVE
 from .backend import IDLE_STATES, Backend, CommandError, make_backend, sniff_image_type
 from .config import Settings, is_loopback
+from .uploads import UploadError, UploadStore
 
 log = logging.getLogger("ffdash")
 audit = logging.getLogger("ffdash.audit")
@@ -97,6 +98,13 @@ class SlotBody(BaseModel):
     color: str = Field(pattern=r"^#[0-9a-fA-F]{6}$")
 
 
+class SendBody(BaseModel):
+    start: bool = False
+    leveling: bool = True
+    confirm: bool = False
+    mapping: dict[int, int] = Field(default_factory=dict)  # tool index -> material station slot (1-4)
+
+
 class PrintBody(BaseModel):
     file: str = Field(min_length=1, max_length=255)
     leveling: bool = True
@@ -112,6 +120,7 @@ def create_app(settings: Settings, backend: Backend | None = None) -> FastAPI:
     backend = backend or make_backend(settings)
     limiter = LoginLimiter()
     camera_slots = asyncio.Semaphore(3)
+    store = UploadStore(settings.max_upload_mb * 1024 * 1024)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
@@ -120,6 +129,7 @@ def create_app(settings: Settings, backend: Backend | None = None) -> FastAPI:
             yield
         finally:
             await backend.stop()
+            store.close()
 
     app = FastAPI(title="FlashForge Dashboard", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 
@@ -196,7 +206,7 @@ def create_app(settings: Settings, backend: Backend | None = None) -> FastAPI:
             "auth_required": settings.auth_required,
             "authenticated": (not settings.auth_required) or valid_token(settings, request.cookies.get(COOKIE)),
             "read_only": settings.read_only,
-            "limits": {"nozzle": settings.max_nozzle, "bed": settings.max_bed, "speed": [settings.min_speed, settings.max_speed]},
+            "limits": {"nozzle": settings.max_nozzle, "bed": settings.max_bed, "speed": [settings.min_speed, settings.max_speed], "upload_mb": settings.max_upload_mb},
         }
 
     @app.post("/api/login")
@@ -334,6 +344,43 @@ def create_app(settings: Settings, backend: Backend | None = None) -> FastAPI:
         if st.get("state") in ACTIVE:
             raise HTTPException(409, "Slots cannot be edited during a print")
         return await run(backend.configure_slot(slot, body.material, body.color.upper()))
+
+    @app.put("/api/uploads")
+    async def stage_upload(request: Request, name: str = Query(max_length=300)):
+        need_control(request, f"upload {name[:80]!r}")
+        st = backend.status()
+        if st.get("caps", {}).get("creator5"):
+            raise HTTPException(409, "Uploading is not supported on Creator 5 series printers")
+        if st.get("state") not in IDLE_STATES:
+            raise HTTPException(409, "Printer is busy")
+        try:
+            declared = int(request.headers["content-length"]) if request.headers.get("content-length", "").isdigit() else None
+            item = await store.receive(name, request.stream(), declared)
+        except UploadError as err:
+            raise HTTPException(err.status, str(err)) from err
+        return {"id": item.id, "size": item.size, **item.info}
+
+    @app.post("/api/uploads/{uid}/send")
+    async def send_upload(uid: str, body: SendBody, request: Request):
+        need_control(request, f"send-upload start={body.start}")
+        if not body.confirm:
+            raise HTTPException(400, "Sending requires confirm=true")
+        item = store.get(uid)
+        if item is None:
+            raise HTTPException(404, "Upload expired or unknown")
+        if backend.status().get("state") not in IDLE_STATES:
+            raise HTTPException(409, "Printer is busy")
+        if any(not 0 <= t <= 3 or not 1 <= sl <= 4 for t, sl in body.mapping.items()):
+            raise HTTPException(422, "Invalid tool/slot mapping")
+        result = await run(backend.upload(str(item.path), body.start, body.leveling, item.info.get("tools", []), body.mapping))
+        store.discard(uid)
+        return result
+
+    @app.delete("/api/uploads/{uid}")
+    async def drop_upload(uid: str, request: Request):
+        need_control(request, "discard-upload")
+        store.discard(uid)
+        return {"ok": True}
 
     @app.post("/api/print")
     async def start_print(body: PrintBody, request: Request):

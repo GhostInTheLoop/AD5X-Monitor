@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0
+- **Print alerts:** optional "Alert webhook ID" posts started / paused / resumed / finished / cancelled / failed to
+  a Home Assistant automation. No access to Home Assistant's API is needed.
+- **Filament slots:** click a slot to change its material and color label.
+- **Upload and print:** upload a sliced 3MF or G-code from the panel, review it (time, weight, warnings), map each
+  color to a loaded slot and send it, optionally starting the print.
+
 ## 0.2.5
 - Z offset is shown rounded (0.06 mm, not 0.05999999865889549 mm).
 - The AD5X has no heated chamber, so the chamber reading and chart entry are hidden for it.

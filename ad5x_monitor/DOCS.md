@@ -33,6 +33,17 @@ If more than one printer answers, set the IP address or serial number to choose.
 is to enter the printer's IP address and serial number yourself** (both are on the printer's LAN Mode and
 network screens); discovery is only a convenience.
 
+## Upload and print
+Use **Upload…** in the **Files** card, or drop a file on it. Supported files: sliced `.3mf` (one plate),
+`.gcode` and `.gx`, up to 250 MB. The file is first held briefly in the add-on's temporary storage (removed after
+sending, when you cancel, after an hour, or when the add-on stops), and its details are shown. For a 3MF you
+see the print time, weight, layers and any slicer warnings, then assign each colour to a loaded filament slot
+(the best match is pre-selected). Nothing goes to the printer until you confirm, and you can send without
+starting the print.
+
+It is refused while a print is active, in read-only mode, and for Creator 5 series printers. Only file types
+and names that pass the checks are accepted (names are cleaned; paths are never used).
+
 ## Editing filament slots
 Click a slot in the **Filament** card to change its material and color label (AD5X and other printers with a
 material station). This only changes the label shown on the printer and used to match colors; it never moves

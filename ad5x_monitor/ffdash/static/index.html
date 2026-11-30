@@ -86,8 +86,13 @@
       <img id="cam" class="cam" alt="Live camera">
     </section>
 
-    <section class="card wide" aria-labelledby="h-files">
-      <div class="job-head"><h2 id="h-files">Files</h2><button class="btn btn-ghost" id="files-refresh">Refresh</button></div>
+    <section class="card wide" id="card-files" aria-labelledby="h-files">
+      <div class="job-head"><h2 id="h-files">Files</h2>
+        <div class="head-actions"><button class="btn control-only" id="upload-btn">Upload…</button><button class="btn btn-ghost" id="files-refresh">Refresh</button></div>
+      </div>
+      <input type="file" id="upload-input" accept=".gcode,.3mf,.gx" hidden>
+      <div id="upload-status" class="muted" role="status" hidden></div>
+      <div id="drop-hint" class="muted control-only">Drop a sliced .3mf or .gcode file here to send it to the printer.</div>
       <ul id="files" class="files"></ul>
     </section>
   </main>

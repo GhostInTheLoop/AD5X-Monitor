@@ -28,7 +28,9 @@ series is monitor-only) over your LAN. It talks to the printer's local HTTP API 
 **Monitor:** state, progress, layers, elapsed/remaining, temperatures with a history chart, material
 station slots and colors, fans, free disk, lifetime stats, G-code thumbnails, live camera.
 **Manage:** pause / resume / cancel (confirmed), clear platform, LED, speed override, nozzle and bed targets
-(capped), start a print from the printer's file list including AD5X slot mapping (confirmed).
+(capped), start a print from the printer's file list including AD5X slot mapping (confirmed), upload a sliced 3MF /
+G-code and send it (with slot mapping), edit filament slot material and color.
+**Alerts:** optional webhook that reports started / paused / resumed / finished / cancelled / failed.
 
 ## Run
 
@@ -60,6 +62,8 @@ Prefer putting it behind a VPN or a reverse proxy with HTTPS. Do not expose it t
 |---|---|---|
 | `FF_CHECK_CODE` | required | the printer's LAN-mode check code |
 | `FF_HOST`, `FF_SERIAL` | optional | printer address and serial number; when empty the printer is found on the network |
+| `FF_WEBHOOK_URL` | none | http(s) URL that receives print alerts as JSON |
+| `FF_MAX_UPLOAD_MB` | `250` | largest file accepted by Upload |
 | `FF_SCAN_NETWORK` | none | private network to sweep for the printer, e.g. `192.168.1.0/24` (needed from containers) |
 | `FF_MOCK` | off | simulated printer, no network |
 | `FF_BIND` / `FF_PORT` | `127.0.0.1` / `8787` | listen address |
