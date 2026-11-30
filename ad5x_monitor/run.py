@@ -15,6 +15,7 @@ def env_from_options(opts: dict) -> dict[str, str]:
         "FF_HOST": str(opts.get("printer_host", "")).strip(),
         "FF_SERIAL": str(opts.get("serial_number", "")).strip(),
         "FF_CHECK_CODE": str(opts.get("check_code", "")).strip(),
+        "FF_SCAN_NETWORK": str(opts.get("scan_network", "") or "").strip(),
         "FF_READ_ONLY": "1" if opts.get("read_only") else "0",
         "FF_POLL_SECONDS": str(opts.get("poll_seconds", 5)),
         "FF_MAX_NOZZLE": str(opts.get("max_nozzle", 280)),

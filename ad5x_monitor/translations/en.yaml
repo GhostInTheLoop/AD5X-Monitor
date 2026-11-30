@@ -1,13 +1,16 @@
 configuration:
-  printer_host:
-    name: Printer IP address
-    description: LAN IP of the printer (give it a fixed DHCP lease), for example 192.168.1.50.
-  serial_number:
-    name: Serial number
-    description: From the printer's LAN Mode screen, including the SN prefix.
   check_code:
     name: Check code
     description: The 8-digit code shown on the printer's LAN Mode screen. Treat it like a password.
+  printer_host:
+    name: Printer IP address (optional)
+    description: Leave empty to find the printer automatically. A fixed DHCP lease is recommended if you set it.
+  serial_number:
+    name: Serial number (optional)
+    description: Leave empty to read it from the printer. If set, only a printer with this serial is accepted.
+  scan_network:
+    name: Network to scan (optional)
+    description: Private network to search when the IP is empty, for example 192.168.1.0/24.
   read_only:
     name: Read-only
     description: Turn off every control (pause, cancel, temperatures, start print) and only monitor.

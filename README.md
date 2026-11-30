@@ -10,8 +10,8 @@ Two ways to run the same dashboard:
 1. In Home Assistant: **Settings -> Add-ons -> Add-on Store -> (three dots) -> Repositories**, and add
    `https://github.com/GhostInTheLoop/AD5X-Monitor` (the repository must be public, or HA cannot read it).
    To try a branch before it is merged, append it: `https://github.com/GhostInTheLoop/AD5X-Monitor#ha-addon`.
-2. Install **AD5X Monitor**, open its **Configuration** tab and fill in the printer IP, serial number and
-   check code (from the printer's LAN Mode screen), then start it.
+2. Install **AD5X Monitor**, open its **Configuration** tab and fill in the check code (from the printer's LAN
+   Mode screen) and either the printer IP or a network to scan, then start it.
 3. Open **AD5X** in the sidebar.
 
 The panel is served only through HA ingress (no network port is published), is visible to HA administrators
@@ -36,11 +36,11 @@ station slots and colors, fans, free disk, lifetime stats, G-code thumbnails, li
 cd ad5x_monitor && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 ```
 
-Enable **LAN Mode** on the printer (Settings -> Network) and note the serial number (with the `SN` prefix)
-and the 8-digit check code, then:
+Enable **LAN Mode** on the printer (Settings -> Network) and note the 8-digit check code. The printer's
+address and serial number are found automatically (add `FF_HOST` and `FF_SERIAL` to set them yourself), then:
 
 ```bash
-FF_HOST=192.168.1.50 FF_SERIAL=SNxxxxxxxxx FF_CHECK_CODE=12345678 .venv/bin/python -m ffdash
+FF_CHECK_CODE=12345678 .venv/bin/python -m ffdash
 ```
 
 Open http://127.0.0.1:8787. To try the UI with no printer: `FF_MOCK=1 .venv/bin/python -m ffdash`.
@@ -58,7 +58,9 @@ Prefer putting it behind a VPN or a reverse proxy with HTTPS. Do not expose it t
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `FF_HOST`, `FF_SERIAL`, `FF_CHECK_CODE` | required | printer address and LAN-mode credentials |
+| `FF_CHECK_CODE` | required | the printer's LAN-mode check code |
+| `FF_HOST`, `FF_SERIAL` | optional | printer address and serial number; when empty the printer is found on the network |
+| `FF_SCAN_NETWORK` | none | private network to sweep for the printer, e.g. `192.168.1.0/24` (needed from containers) |
 | `FF_MOCK` | off | simulated printer, no network |
 | `FF_BIND` / `FF_PORT` | `127.0.0.1` / `8787` | listen address |
 | `FF_DASH_PASSWORD` | none | login password (min 8 chars); required when not bound to loopback |
