@@ -32,7 +32,7 @@ station slots and colors, fans, free disk, lifetime stats, G-code thumbnails, li
 G-code and send it (with slot mapping), edit filament slot material and color.
 **Preview without a camera:** a 3D / top-down drawing of the print so far (for files sent through Upload) and a thumbnail that fills up as layers complete; the upload dialog shows the sliced model's picture.
 **Also:** print history (kept across restarts), preheat presets, and fan controls.
-**Alerts:** optional webhook that reports started / paused / resumed / finished / cancelled / failed.
+**Alerts:** optional webhook that reports started / paused / resumed / finished / cancelled / failed, plus bed cooled, filament runout, stalled print and printer offline / reconnected.
 
 ## Run
 
@@ -66,6 +66,7 @@ Prefer putting it behind a VPN or a reverse proxy with HTTPS. Do not expose it t
 | `FF_HOST`, `FF_SERIAL` | optional | printer address and serial number; when empty the printer is found on the network |
 | `FF_WEBHOOK_URL` | none | http(s) URL that receives print alerts as JSON |
 | `FF_DATA_DIR` | none | folder for the saved chart and print history (add-on: `/data`); without it history lives in memory |
+| `FF_COOLED_BELOW` / `FF_STALL_MINUTES` | `40` / `20` | bed temperature (C) for the "cooled" alert; minutes without progress for the "stalled" alert |
 | `FF_MAX_UPLOAD_MB` | `250` | largest file accepted by Upload |
 | `FF_SCAN_NETWORK` | none | private network to sweep for the printer, e.g. `192.168.1.0/24` (needed from containers) |
 | `FF_MOCK` | off | simulated printer, no network |

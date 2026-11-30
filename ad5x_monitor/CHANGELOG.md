@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.0
+- **More print alerts** (same webhook): `cooled` (bed below a temperature after a print ended: "safe to remove"),
+  `runout` (the filament slot feeding the print is empty), `stalled` (no progress for a set time while printing),
+  and `offline` / `reconnected` (the printer was unreachable for 2 minutes during a print).
+- New options **Bed cooled alert** (default 40 °C) and **Stalled print alert** (default 20 minutes).
+
 ## 0.5.1
 - Fix: the **3D / Top / Model** buttons were shown for every print, even ones with no drawing (where they did
   nothing), and an empty preview box with buttons was shown while the printer was idle. A CSS rule was overriding

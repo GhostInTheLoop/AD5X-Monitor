@@ -55,6 +55,8 @@ class Settings:
     # Optional webhook that receives print alerts (started, paused, finished, ...).
     webhook_url: str = ""
     max_upload_mb: int = 250
+    cooled_below: int = 40        # "bed cooled" alert: bed temperature (C) the bed must drop below after a print
+    stall_minutes: int = 20       # "stalled" alert: minutes without progress while printing
     # Where history and the print log are kept (the add-on's /data). Empty: print log in memory only.
     data_dir: str = ""
 
@@ -87,6 +89,8 @@ class Settings:
             webhook_url=e.get("FF_WEBHOOK_URL", "").strip(),
             max_upload_mb=max(1, min(2000, int(e.get("FF_MAX_UPLOAD_MB", "250")))),
             data_dir=e.get("FF_DATA_DIR", "").strip(),
+            cooled_below=max(25, min(80, int(e.get("FF_COOLED_BELOW", "40")))),
+            stall_minutes=max(5, min(240, int(e.get("FF_STALL_MINUTES", "20")))),
         )
         s.validate(insecure_ok=_flag(e.get("FF_INSECURE_ALLOW_NO_AUTH")))
         return s

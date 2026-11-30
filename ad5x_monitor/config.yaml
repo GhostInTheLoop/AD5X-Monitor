@@ -1,5 +1,5 @@
 name: AD5X Monitor
-version: "0.5.1"
+version: "0.6.0"
 slug: ad5x_monitor
 description: Monitor and manage a FlashForge AD5X from the Home Assistant sidebar
 url: https://github.com/GhostInTheLoop/AD5X-Monitor
@@ -25,6 +25,8 @@ options:
   serial_number: ""
   scan_network: ""
   webhook_id: ""
+  cooled_below_c: 40
+  stall_minutes: 20
   read_only: false
   poll_seconds: 5
   max_nozzle: 280
@@ -35,6 +37,8 @@ schema:
   serial_number: str?
   scan_network: str?
   webhook_id: password?
+  cooled_below_c: int(25,80)
+  stall_minutes: int(5,240)
   read_only: bool
   poll_seconds: int(2,60)
   max_nozzle: int(150,350)
