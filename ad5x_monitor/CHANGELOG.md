@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.3
+- **Rolling backups of the spool list.** A copy of the previous list is kept before it is overwritten (at most every
+  10 minutes, and always before a delete, an import over the list, or a restore); the newest 10 are kept. If the spool
+  file is damaged or missing, the newest good backup is restored automatically with a notice. **Backups…** on the
+  Spools card restores one by hand (and the current list is backed up first, so it can be undone).
+
 ## 0.7.2
 - **Fix: spools, print history, the saved chart and the 3D drawings were never actually saved when running as a Home
   Assistant add-on, and were lost on every restart or update.** The server runs as an unprivileged user for safety,

@@ -560,6 +560,11 @@ $("cooldown").addEventListener("click", () => act("api/cooldown", {}, "Cooling d
 async function loadSpools() {
   let d; try { d = await api("api/spools"); } catch (_) { return; }
   state.spools = d.spools; state.usage = d.usage; state.lowG = d.low_g;
+  const note = $("spool-notice");
+  if (d.notice && state.dismissedNotice !== d.notice) {
+    note.replaceChildren(d.notice + " ", h("button", { class: "linklike", type: "button", text: "Dismiss", onclick: () => { state.dismissedNotice = d.notice; note.hidden = true; } }));
+    note.hidden = false;
+  } else note.hidden = true;
   renderSpools(); if (state.status) renderSlots(state.status);
 }
 
@@ -630,6 +635,21 @@ async function editSpool(sp) {
 async function deleteSpool(sp) {
   if (await confirmDialog("Delete this spool?", h("p", {}, h("strong", { text: spoolLabel(sp) }), " will be removed from the list. Archive it instead to keep the record."), "Delete", true)) await spoolAct(`api/spools/${sp.id}`, undefined, "Spool deleted", "DELETE");
 }
+
+async function backupsDialog() {
+  let data; try { data = await api("api/spools/backups"); } catch (e) { if (e.status !== 401) toast(e.message, true); return; }
+  if (!data.backups.length) return toast("No backups yet. One is made automatically before spools are changed.");
+  const rows = data.backups.map((b, i) => h("label", { class: "switch" }, h("input", { type: "radio", name: "bk", value: b.id, checked: i === 0 }),
+    h("span", { text: `${new Date(b.t * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })} · ${b.spools} spool${b.spools === 1 ? "" : "s"}` })));
+  const body = h("div", {}, h("p", { class: "muted", text: "Pick a saved copy of your spool list. Your current list is backed up first, so you can undo this." }), ...rows);
+  if (!(await confirmDialog("Restore a backup", body, "Restore selected"))) return;
+  const chosen = body.querySelector("input[name=bk]:checked");
+  if (!chosen) return;
+  try { const r = await api("api/spools/restore", { id: chosen.value, confirm: true }); toast(`Restored ${r.restored} spool(s)`); }
+  catch (e) { if (e.status !== 401) toast(e.message, true); }
+  loadSpools();
+}
+$("spool-backups").addEventListener("click", backupsDialog);
 
 $("spool-add").addEventListener("click", () => editSpool(null));
 $("spool-import").addEventListener("click", () => $("spool-import-file").click());
