@@ -5,6 +5,7 @@ import asyncio
 import hashlib
 import hmac
 import logging
+import re
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -19,6 +20,7 @@ from pydantic import BaseModel, Field
 from .events import ACTIVE
 from .backend import IDLE_STATES, Backend, CommandError, make_backend, sniff_image_type
 from .config import Settings, is_loopback
+from .toolpath import pack
 from .uploads import UploadError, UploadStore
 
 log = logging.getLogger("ffdash")
@@ -247,7 +249,9 @@ def create_app(settings: Settings, backend: Backend | None = None) -> FastAPI:
     # ---- monitoring
     @app.get("/api/status")
     async def status():
-        return backend.status()
+        st = dict(backend.status())
+        st["has_model"] = bool(st.get("file")) and backend.has_preview(st["file"])   # so the page only asks when a drawing exists
+        return st
 
     @app.get("/api/history")
     async def history():
@@ -413,6 +417,37 @@ def create_app(settings: Settings, backend: Backend | None = None) -> FastAPI:
             raise HTTPException(err.status, str(err)) from err
         return {"id": item.id, "size": item.size, **item.info}
 
+    @app.get("/api/uploads/{uid}/preview")
+    async def upload_preview(uid: str):
+        item = store.get(uid)
+        if item is None or not item.thumb or sniff_image_type(item.thumb) != "image/png":
+            raise HTTPException(404, "No preview")
+        return Response(item.thumb, media_type="image/png")
+
+    async def keep_model_preview(item, mapping: dict[int, int]) -> None:
+        """Save the drawing of the toolpath so the job card can show what has been printed so far."""
+        if item.preview_task is None:
+            return
+        try:
+            data = await asyncio.wait_for(asyncio.shield(item.preview_task), 25)
+        except Exception:  # timed out or failed: simply no drawing
+            return
+        if not data:
+            return
+        slots = {s["id"]: s for s in (backend.status().get("station") or {}).get("slots", [])}
+        for tool, slot in mapping.items():                          # draw in the colour of the filament actually loaded
+            color = (slots.get(slot) or {}).get("color") or ""
+            if str(tool) in data["tools"] and re.fullmatch(r"#[0-9A-Fa-f]{6}", color):
+                data["tools"][str(tool)] = color.upper()
+        backend.save_preview(item.name, pack(data))
+
+    @app.get("/api/model")
+    async def model(file: str = Query(max_length=300)):
+        blob = backend.load_preview(file)
+        if not blob:
+            raise HTTPException(404, "No drawing for this file")
+        return Response(blob, media_type="application/json", headers={"Content-Encoding": "gzip"})
+
     @app.post("/api/uploads/{uid}/send")
     async def send_upload(uid: str, body: SendBody, request: Request):
         need_control(request, f"send-upload start={body.start}")
@@ -426,6 +461,7 @@ def create_app(settings: Settings, backend: Backend | None = None) -> FastAPI:
         if any(not 0 <= t <= 3 or not 1 <= sl <= 4 for t, sl in body.mapping.items()):
             raise HTTPException(422, "Invalid tool/slot mapping")
         result = await run(backend.upload(str(item.path), body.start, body.leveling, item.info.get("tools", []), body.mapping))
+        await keep_model_preview(item, body.mapping)
         store.discard(uid)
         return result
 

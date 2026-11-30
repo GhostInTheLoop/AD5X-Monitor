@@ -16,6 +16,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, AsyncIterator
 
+from .toolpath import PreviewError, build_preview
+
 ALLOWED_EXT = {".gcode", ".3mf", ".gx"}
 _BAD = re.compile(r"[^A-Za-z0-9 ._()+-]")
 MAX_NAME = 120
@@ -51,15 +53,17 @@ class Upload:
     size: int
     created: float = field(default_factory=time.time)
     info: dict[str, Any] = field(default_factory=dict)
+    thumb: bytes | None = None                      # the 3MF's own preview picture (PNG)
+    preview_task: "asyncio.Future[dict[str, Any] | None] | None" = None
 
 
-def inspect(path: Path, name: str) -> dict[str, Any]:
+def inspect(path: Path, name: str) -> tuple[dict[str, Any], bytes | None]:
     """Describe an uploaded file. For a sliced 3MF this lists the tools (colors/materials) it uses."""
     from flashforge.threemf import ThreeMFError, ThreeMFMultiplePlatesError, ThreeMFNotSlicedError, parse_3mf
 
     info: dict[str, Any] = {"name": name, "kind": path.suffix.lower().lstrip("."), "tools": [], "warnings": []}
     if path.suffix.lower() != ".3mf":
-        return info
+        return info, None
     try:
         meta = parse_3mf(path, file_name=name)
     except ThreeMFNotSlicedError as err:
@@ -74,8 +78,9 @@ def inspect(path: Path, name: str) -> dict[str, Any]:
     info.update(
         estimated_time_s=meta.estimated_time_s, weight_g=meta.total_weight_g, layers=meta.layer_count,
         warnings=[w.message for w in meta.warnings][:5],
+        has_preview=bool(meta.thumbnail_png),
     )
-    return info
+    return info, meta.thumbnail_png
 
 
 class UploadStore:
@@ -83,6 +88,16 @@ class UploadStore:
         self.max_bytes, self.max_pending, self.ttl = max_bytes, max_pending, ttl
         self._root = root
         self.items: dict[str, Upload] = {}
+
+    def _preview(self, path: Path, info: dict[str, Any]) -> dict[str, Any] | None:
+        """Best effort: a drawing of the sliced toolpath. Any failure just means no drawing."""
+        colors = {t["tool_id"]: t["color"] for t in info.get("tools", []) if t.get("color")}
+        try:
+            return build_preview(path, colors)
+        except PreviewError:
+            return None
+        except Exception:  # never let a parsing surprise affect the upload itself
+            return None
 
     @property
     def root(self) -> Path:
@@ -102,7 +117,9 @@ class UploadStore:
         return self.items.get(uid)
 
     def discard(self, uid: str) -> None:
-        self.items.pop(uid, None)
+        item = self.items.pop(uid, None)
+        if item and item.preview_task and not item.preview_task.done():
+            item.preview_task.cancel()
         if re.fullmatch(r"[A-Za-z0-9_-]{8,64}", uid or ""):  # ids we mint look like this; never build paths from anything else
             shutil.rmtree(self.root / uid, ignore_errors=True)
 
@@ -132,10 +149,11 @@ class UploadStore:
                     fh.write(chunk)
             if size == 0:
                 raise UploadError("The file is empty", 400)
-            info = await asyncio.to_thread(inspect, path, name)
+            info, thumb = await asyncio.to_thread(inspect, path, name)
         except BaseException:
             shutil.rmtree(folder, ignore_errors=True)
             raise
-        item = Upload(uid, name, path, size, info=info)
+        item = Upload(uid, name, path, size, info=info, thumb=thumb)
+        item.preview_task = asyncio.ensure_future(asyncio.to_thread(self._preview, path, info))
         self.items[uid] = item
         return item

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.0
+- **See what is printed without a camera.** The job card can show a 3D or top-down drawing of the toolpath so far
+  (finished layers in your filament colors, the rest as a faint outline) for files sent through Upload, or the
+  model thumbnail dimmed above the current layer so it fills up as the print grows.
+- The upload dialog shows the sliced 3MF's preview picture before you send.
+
 ## 0.4.0
 - **Print history:** finished, cancelled and failed prints are listed with duration and estimated filament, and kept
   across restarts. The temperature chart is also restored after a restart.

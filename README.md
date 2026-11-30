@@ -30,6 +30,7 @@ station slots and colors, fans, free disk, lifetime stats, G-code thumbnails, li
 **Manage:** pause / resume / cancel (confirmed), clear platform, LED, speed override, nozzle and bed targets
 (capped), start a print from the printer's file list including AD5X slot mapping (confirmed), upload a sliced 3MF /
 G-code and send it (with slot mapping), edit filament slot material and color.
+**Preview without a camera:** a 3D / top-down drawing of the print so far (for files sent through Upload) and a thumbnail that fills up as layers complete; the upload dialog shows the sliced model's picture.
 **Also:** print history (kept across restarts), preheat presets, and fan controls.
 **Alerts:** optional webhook that reports started / paused / resumed / finished / cancelled / failed.
 
