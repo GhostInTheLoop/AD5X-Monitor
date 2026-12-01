@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.17.5
+- **Fixed: every change failed with "Content-Length required"** (delete, upload and send, pause, preheat, editing spools ...)
+  since 0.17.1. Home Assistant's ingress sends request bodies without a declared length, and 0.17.1 refused those. The size
+  limit (4 MB, except file uploads) now reads such a body up to the limit instead, so it works behind ingress and a request
+  that is too large is still refused before anything happens.
+
 ## 0.17.4
 - New option **Camera stream address**, for a camera that is not served by the printer itself (an AD5X has no camera of its
   own). It must be an http(s) MJPEG address without credentials; it is used for the live view and the picture taken when a

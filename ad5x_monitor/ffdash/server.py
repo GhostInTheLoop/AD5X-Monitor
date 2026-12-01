@@ -21,6 +21,7 @@ from pydantic import BaseModel, Field
 
 from .events import ACTIVE
 from .export import prints_csv
+from .limits import BodyLimit
 from .snapshot import camera_problem, probe_camera
 from .maintenance import MaintenanceError
 from .backend import IDLE_STATES, Backend, CommandError, make_backend, sniff_image_type
@@ -206,6 +207,9 @@ def create_app(settings: Settings, backend: Backend | None = None, manage_backen
             store.close()
 
     app = FastAPI(title="FlashForge Dashboard", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    # Only a file upload may carry a large body. Behind Home Assistant's ingress a body arrives without a declared length, so this
+    # reads it up to the limit instead of demanding one (see limits.py).
+    app.add_middleware(BodyLimit, limit=MAX_BODY)
 
     # Home Assistant shows an ingress add-on inside an iframe of its own origin, so that (and only that) is
     # allowed to frame us; standalone, nothing may.
@@ -234,13 +238,6 @@ def create_app(settings: Settings, backend: Backend | None = None, manage_backen
         if host_checked and hostname(request.headers.get("host", "")) not in allowed_hosts:
             return JSONResponse({"detail": "Unexpected Host header"}, status_code=400)
         if path.startswith("/api/"):
-            if request.method in ("POST", "PUT", "PATCH", "DELETE") and not (request.method == "PUT" and path == "/api/uploads"):
-                # Only a file upload may be large. Anything else is capped before it is read, so that one request cannot fill the memory.
-                length = request.headers.get("content-length")
-                if "chunked" in request.headers.get("transfer-encoding", "").lower():
-                    return JSONResponse({"detail": "Content-Length required"}, status_code=411)
-                if length is not None and (not length.isdigit() or int(length) > MAX_BODY):
-                    return JSONResponse({"detail": "Request body too large"}, status_code=413)
             if request.method not in ("GET", "HEAD"):
                 # Custom header forces a CORS preflight, which we never grant; Origin must also match.
                 origin = request.headers.get("origin")
