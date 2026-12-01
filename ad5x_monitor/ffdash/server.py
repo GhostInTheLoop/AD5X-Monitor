@@ -129,6 +129,11 @@ class SendBody(BaseModel):
     mapping: dict[int, int] = Field(default_factory=dict)  # tool index -> material station slot (1-4)
 
 
+class DeleteFileBody(BaseModel):
+    name: str = Field(min_length=1, max_length=255)
+    confirm: bool = False
+
+
 class DrawingBody(BaseModel):
     mapping: dict[int, int] = Field(default_factory=dict)  # tool index -> material station slot (1-4), used to colour the drawing
 
@@ -244,6 +249,7 @@ def create_app(settings: Settings, backend: Backend | None = None) -> FastAPI:
             "slicer_url": settings.slicer_url,
             "currency": settings.currency,
             "energy": {"kwh_price": settings.kwh_price, "watts": settings.printer_watts},
+            "delete_files": settings.experimental_delete and not settings.read_only,
             "limits": {"nozzle": settings.max_nozzle, "bed": settings.max_bed, "speed": [settings.min_speed, settings.max_speed], "upload_mb": settings.max_upload_mb},
             "presets": {n: {"nozzle": t, "bed": b} for n, (t, b) in presets.items()},
         }
@@ -303,6 +309,22 @@ def create_app(settings: Settings, backend: Backend | None = None) -> FastAPI:
         while len(thumb_cache) > THUMB_KEPT:
             thumb_cache.pop(next(iter(thumb_cache)))
         return data
+
+    @app.post("/api/files/delete")
+    async def delete_file(body: DeleteFileBody, request: Request):
+        """Experimental: ask the printer to delete a stored file, and report whether it really went."""
+        need_control(request, f"delete-file {body.name[:80]!r}")
+        if not settings.experimental_delete:
+            raise HTTPException(403, "Deleting files is turned off in the add-on options")
+        if not body.confirm:
+            raise HTTPException(400, "Deleting requires confirm=true")
+        if backend.status().get("state") not in IDLE_STATES:
+            raise HTTPException(409, "Printer is busy")
+        try:
+            result = await backend.delete_file(body.name)
+        except CommandError as err:
+            raise HTTPException(409, str(err)) from err
+        return result
 
     @app.get("/api/files/thumb")
     async def thumb(name: str):

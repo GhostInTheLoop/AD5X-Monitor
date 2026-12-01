@@ -63,6 +63,7 @@ class Settings:
     ha_api: str = "http://supervisor/core/api"
     currency: str = "£"                  # shown in front of costs
     kwh_price: float = 0.0               # price of one kWh; with printer_watts it gives the electricity cost of a print
+    experimental_delete: bool = False    # show a Delete button in the file list (the printer may not support it)
     printer_watts: int = 0               # the printer's average power draw while printing (0 = do not count electricity)
     cooled_below: int = 40        # "bed cooled" alert: bed temperature (C) the bed must drop below after a print
     stall_minutes: int = 20       # "stalled" alert: minutes without progress while printing
@@ -103,6 +104,7 @@ class Settings:
             ha_token=e.get("FF_HA_TOKEN", "").strip(),
             ha_api=e.get("FF_HA_API", "http://supervisor/core/api").strip(),
             currency=e.get("FF_CURRENCY", "£").strip(),
+            experimental_delete=_flag(e.get("FF_EXPERIMENTAL_DELETE")),
             kwh_price=max(0.0, min(10.0, float(e.get("FF_KWH_PRICE", "0") or 0))),
             printer_watts=max(0, min(2000, int(float(e.get("FF_PRINTER_WATTS", "0") or 0)))),
             data_dir=e.get("FF_DATA_DIR", "").strip(),

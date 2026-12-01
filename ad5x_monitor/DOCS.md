@@ -126,6 +126,17 @@ colour's grams in the **Send** dialog ("Needs about 340.0 g (£6.80)"), and in t
   power monitoring will tell you the real average. Leave either at 0 to leave electricity out.
 - Set the **Currency symbol** in the options (default `£`; change it for another currency, for example `$` or `EUR`). All costs are estimates, in your own currency; nothing is converted.
 
+## Deleting files from the printer (experimental)
+Turn on **Delete files from the printer (experimental)** in the options and each file in the **Files** list gets a **Delete**
+button. It is off by default because **no delete command is documented for this printer**, so this is a best effort:
+- The app asks the printer to delete the file (it tries two forms of the command), then reads the printer's own file list.
+  It says **"File deleted"** only if the file is really gone. If the printer ignores the command you are told so, and nothing
+  is changed. (A "success" reply from the printer is not trusted, because it answers that to commands it does not understand.)
+- It works only while the printer is idle, never during a print, and it asks you to confirm each time.
+- Only names the printer itself listed are ever sent. Read-only mode turns it off.
+- If it does not work on your printer, delete files on the printer's own screen. Please tell me what the log says: the lines
+  `Delete attempt ...` show which command forms were tried and whether the file was still there afterwards.
+
 ## Preheat and cool down
 The **Preheat** buttons set the nozzle and bed for a material in one click: PLA 210/60, PETG 240/80, ABS 250/100,
 TPU 225/50 (°C, nozzle/bed). They are capped by the **Maximum nozzle/bed** options and work only while the printer
