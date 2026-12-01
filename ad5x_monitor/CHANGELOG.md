@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.16.0
+- **A camera picture with each print.** When a print ends, one picture is taken from the printer's camera (if it has one) and
+  shown as a thumbnail on its row in the Print history. Best effort and bounded (a few seconds, size-limited, must be a real
+  JPEG); the newest 60 are kept, and Clearing the history removes them. No time-lapse.
+
 ## 0.15.0
 - **History export and summary.** An **Export CSV** button under Print history downloads every recorded print (times in UTC,
   duration, grams, filament, energy and total cost). Two lines show the last 7 and 30 days: prints, hours, grams and cost.

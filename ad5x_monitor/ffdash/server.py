@@ -499,6 +499,13 @@ def create_app(settings: Settings, backend: Backend | None = None) -> FastAPI:
     async def prints(limit: int = Query(50, ge=1, le=500)):
         return backend.prints(limit)
 
+    @app.get("/api/prints/snapshot/{ts}")
+    async def print_snapshot(ts: int):
+        data = backend.load_snapshot(ts)
+        if not data or sniff_image_type(data) != "image/jpeg":
+            raise HTTPException(404, "No picture")
+        return Response(data, media_type="image/jpeg", headers={"X-Content-Type-Options": "nosniff"})
+
     @app.get("/api/prints/summary")
     async def prints_summary():
         return backend.prints_summary()

@@ -43,6 +43,9 @@ def period_summary(recs: list[dict[str, Any]], since: float) -> dict[str, Any]:
     }
 
 
+SNAPSHOTS_KEPT = 60
+
+
 class StorageHealth:
     """Is saving actually working?  mode: "memory" (no data folder configured), "disk" (saving), "broken" (configured but failing).
 
@@ -92,6 +95,7 @@ class DataStore:
         self.health = health or StorageHealth(bool(directory))
         self._mem: list[dict[str, Any]] = []
         self._previews: dict[str, bytes] = {}
+        self._snaps: dict[int, bytes] = {}
         if self.dir:
             try:
                 self.dir.mkdir(parents=True, exist_ok=True)
@@ -172,7 +176,8 @@ class DataStore:
             "filament_g": round(sum(float(r.get("filament_g") or 0) for r in recs), 1),
             "cost": round(sum(float(r.get("filament_cost") or 0) + float(r.get("energy_cost") or 0) for r in recs), 2),
         }
-        return {"items": list(reversed(recs))[: max(1, min(limit, 500))], "totals": totals}
+        items = [dict(r, snapshot=self.has_snapshot(r.get("ended"))) for r in list(reversed(recs))[: max(1, min(limit, 500))]]
+        return {"items": items, "totals": totals}
 
     def all_prints(self) -> list[dict[str, Any]]:
         """Every recorded print, oldest first (for the CSV export)."""
@@ -184,8 +189,52 @@ class DataStore:
         recs = self._read_prints()
         return {"week": period_summary(recs, now - 7 * 86400), "month": period_summary(recs, now - 30 * 86400)}
 
+    # ---- camera pictures taken when a print ended (JPEG, one per print, the newest SNAPSHOTS_KEPT are kept)
+    @staticmethod
+    def _snap_key(ts: Any) -> int | None:
+        return ts if isinstance(ts, int) and not isinstance(ts, bool) and 0 < ts < 10 ** 11 else (
+            int(ts) if isinstance(ts, float) and ts == ts and 0 < ts < 10 ** 11 else None)
+
+    def has_snapshot(self, ts: Any) -> bool:
+        key = self._snap_key(ts)
+        if key is None:
+            return False
+        if not self.dir:
+            return key in self._snaps
+        return (self.dir / "snapshots" / f"{key}.jpg").is_file()
+
+    def load_snapshot(self, ts: Any) -> bytes | None:
+        key = self._snap_key(ts)
+        if key is None:
+            return None
+        if not self.dir:
+            return self._snaps.get(key)
+        try:
+            return (self.dir / "snapshots" / f"{key}.jpg").read_bytes()
+        except OSError:
+            return None
+
+    def save_snapshot(self, ts: Any, data: bytes) -> None:
+        key = self._snap_key(ts)
+        if key is None or not data:
+            return
+        if not self.dir:
+            self._snaps[key] = data
+            while len(self._snaps) > 10:
+                self._snaps.pop(next(iter(self._snaps)))
+            return
+        folder = self.dir / "snapshots"
+        folder.mkdir(exist_ok=True)
+        self._atomic_write(folder / f"{key}.jpg", data, binary=True)
+        for old in sorted(folder.glob("*.jpg"), key=lambda p: p.stat().st_mtime, reverse=True)[SNAPSHOTS_KEPT:]:
+            old.unlink(missing_ok=True)
+
     def clear_prints(self) -> None:
         self._mem.clear()
+        self._snaps.clear()
+        if self.dir and (self.dir / "snapshots").is_dir():
+            for f in (self.dir / "snapshots").glob("*.jpg"):
+                f.unlink(missing_ok=True)
         p = self._prints_path
         if p:
             try:
