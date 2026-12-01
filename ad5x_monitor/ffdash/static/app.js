@@ -159,6 +159,8 @@ function render(st) {
   $("bar-fill").style.width = `${active || st.state === "completed" ? st.progress : 0}%`;
   $("bar").setAttribute("aria-valuenow", String(Math.round(st.progress)));
   $("s-progress").textContent = active ? `${st.progress.toFixed(1)}%` : "–";
+  const rc = runningCost(st);
+  $("s-cost").textContent = rc != null ? `Est. cost ~${money(rc)}` : "";
   $("s-layer").textContent = st.total_layers ? `${st.layer} / ${st.total_layers}` : "–";
   $("s-elapsed").textContent = active ? fmtDur(st.elapsed_s) : "–";
   $("s-remaining").textContent = st.remaining_s != null ? fmtDur(st.remaining_s) : "–";
@@ -475,6 +477,14 @@ function estimateCost(f) {
   const e = (state.cfg && state.cfg.energy) || {};
   if (f.print_time_s && e.kwh_price > 0 && e.watts > 0) total += (f.print_time_s / 3600) * (e.watts / 1000) * e.kwh_price;
   return total;
+}
+// The estimate for the print that is running now: the slots chosen at the start when known, else the file's own slots.
+function runningCost(st) {
+  if (!["heating", "calibrating", "printing", "paused", "pausing"].includes(st.state)) return null;      // only while a job is running
+  const f = (state.files || []).find((x) => x.name === st.file);
+  if (!f) return null;
+  const plan = st.plan_slots || {};
+  return estimateCost({ ...f, tools: (f.tools || []).map((t) => ({ ...t, slot_id: plan[t.tool_id] ?? t.slot_id })) });
 }
 // </cost-estimate>
 function fileMeta(f) {

@@ -5,7 +5,7 @@ const m = src.match(/\/\/ <cost-estimate>([\s\S]*?)\/\/ <\/cost-estimate>/);
 assert(m, "cost-estimate markers not found");
 const ctx = { state: { spools: [], cfg: { energy: { kwh_price: 0, watts: 0 } } } };
 vm.createContext(ctx);
-vm.runInContext(m[1] + "\nthis.estimateCost = estimateCost;", ctx);
+vm.runInContext(m[1] + "\nthis.estimateCost = estimateCost; this.runningCost = runningCost;", ctx);
 const est = (f, spools, energy) => { ctx.state.spools = spools; ctx.state.cfg = { energy: energy || { kwh_price: 0, watts: 0 } }; return ctx.estimateCost(f); };
 const near = (a, b) => assert(a !== null && Math.abs(a - b) < 1e-9, `${a} !== ${b}`);
 const sp = (slot, material, price, initial, extra) => ({ slot, material, price, initial_g: initial, archived: false, ...extra });
@@ -40,4 +40,17 @@ near(est(long, [sp(1, "PLA", 20, 1000)], { kwh_price: 0.5, watts: 150 }), 2 + 0.
 near(est(long, [sp(1, "PLA", 20, 1000)], { kwh_price: 0, watts: 150 }), 2);
 near(est(long, [sp(1, "PLA", 20, 1000)], { kwh_price: 0.5, watts: 0 }), 2);
 near(est({ tools: long.tools }, [sp(1, "PLA", 20, 1000)], { kwh_price: 0.5, watts: 150 }), 2);   // unknown time: no electricity
+
+// the print that is running now: uses the slots chosen at the start (plan_slots), else the file's own slots
+const file = { name: "a.3mf", print_time_s: 3600, tools: [{ tool_id: 0, slot_id: 1, material: "PLA", weight_g: 100 }, { tool_id: 1, slot_id: 2, material: "PLA", weight_g: 50 }] };
+const run = (st, files, spools) => { ctx.state.files = files; ctx.state.spools = spools; ctx.state.cfg = { energy: { kwh_price: 0, watts: 0 } }; return ctx.runningCost(st); };
+const spools = [sp(1, "PLA", 10, 1000), sp(2, "PLA", 40, 1000)];
+near(run({ state: "printing", file: "a.3mf" }, [file], spools), 100 * 0.01 + 50 * 0.04);                            // the file's own slots: 1.0 + 2.0
+near(run({ state: "printing", file: "a.3mf", plan_slots: { 0: 2, 1: 1 } }, [file], spools), 100 * 0.04 + 50 * 0.01);   // swapped at the start: 4.0 + 0.5
+near(run({ state: "printing", file: "a.3mf", plan_slots: { "0": 2 } }, [file], spools), 100 * 0.04 + 50 * 0.04);      // only colour 0 was changed
+assert.strictEqual(run({ state: "printing", file: "other.3mf" }, [file], spools), null);                             // not in the printer's list
+assert.strictEqual(run({ state: "printing", file: "a.3mf" }, [], spools), null);
+assert.strictEqual(run({ state: "printing", file: "a.3mf" }, [file], []), null);                                     // no priced spools
+for (const state of ["ready", "completed", "cancelled", "error", "unknown", undefined]) assert.strictEqual(run({ state, file: "a.3mf" }, [file], spools), null, String(state));   // nothing running: no cost
+for (const state of ["heating", "calibrating", "printing", "paused", "pausing"]) assert.notStrictEqual(run({ state, file: "a.3mf" }, [file], spools), null, state);
 console.log("file cost estimate: all cases ok");

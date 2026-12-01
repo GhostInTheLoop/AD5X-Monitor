@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.13.0
+- **Estimated cost on the Job card.** While a print runs, a small line under Progress shows `Est. cost ~£2.89`, worked out from
+  your spool prices (plus electricity if set up). It uses the slots you chose when you started the print from the panel, and
+  the file's own slots otherwise. Nothing is shown if a colour cannot be priced or the file is not in the printer's list.
+
 ## 0.12.0
 - **Print again.** Each row in the print history has a **Print again** button that opens the usual Start print dialog with
   the filament slots you used last time already chosen (if they still hold filament). The slot choice is now stored with each

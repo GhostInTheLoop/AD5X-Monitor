@@ -280,6 +280,9 @@ def create_app(settings: Settings, backend: Backend | None = None) -> FastAPI:
     @app.get("/api/status")
     async def status():
         st = dict(backend.status())
+        plan = getattr(backend.spools, "active", None)                    # the slots chosen when this print was started from the panel
+        if plan and plan.get("file") == st.get("file"):
+            st["plan_slots"] = {str(t["tool"]): t["slot"] for t in plan.get("tools", []) if isinstance(t.get("tool"), int)}
         st["has_model"] = bool(st.get("file")) and backend.has_preview(st["file"])   # so the page only asks when a drawing exists
         st["storage"] = backend.health.snapshot()                                     # lets the page warn if saving stops working
         return st
