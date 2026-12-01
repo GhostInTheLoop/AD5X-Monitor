@@ -49,12 +49,14 @@ class JobTracker:
     def _dispatch(self, ev: dict[str, Any]) -> None:
         follow_ups: list[dict[str, Any]] = []
         filament_cost = 0.0
+        used_mapping: dict[str, int] = {}
         if ev["event"] == "started" and self.spools:
             self.spools.bind(ev.get("file", ""))
         if ev["event"] in ENDED and self.spools:
             result = self.spools.apply_end(END_RESULT[ev["event"]], ev.get("progress", 0), ev.get("filament_g", 0),
                                            self.events.last_slot, ev.get("file", ""))
             filament_cost = round(sum(float(u.get("cost") or 0) for u in result["used"]), 2)
+            used_mapping = result.get("mapping") or {}
             for spool in result["low"]:                       # a spool just ran low: say so once, after the print's own alert
                 label = (spool["name"] or f"{spool['brand']} {spool['material']}").strip()
                 follow_ups.append(self.events.make("spool_low", None, spool=label, slot=spool["slot"], material=spool["material"],
@@ -69,6 +71,8 @@ class JobTracker:
             }
             if ev["event"] == "failed":
                 rec["error_code"] = ev.get("error_code", "")
+            if used_mapping:
+                rec["mapping"] = used_mapping                     # colour -> slot, so "Print again" can reuse it
             if filament_cost > 0:
                 rec["filament_cost"] = filament_cost
             if self.kwh_price > 0 and self.printer_watts > 0 and dur > 0:     # electricity: average draw x time x price per kWh

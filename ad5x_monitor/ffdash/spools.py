@@ -421,9 +421,12 @@ class SpoolStore:
         """Remember how a print started from the panel maps colors to slots (and how many grams each color uses)."""
         clean = []
         for t in tools:
-            slot, grams = t.get("slot"), t.get("grams")
+            slot, grams, tool = t.get("slot"), t.get("grams"), t.get("tool")
             if isinstance(slot, int) and 1 <= slot <= 4:
-                clean.append({"slot": slot, "grams": float(grams) if isinstance(grams, (int, float)) and grams >= 0 else None})
+                entry = {"slot": slot, "grams": float(grams) if isinstance(grams, (int, float)) and grams >= 0 else None}
+                if isinstance(tool, int) and not isinstance(tool, bool) and 0 <= tool <= 3:
+                    entry["tool"] = tool                       # which colour of the file this slot was chosen for (to print it again the same way)
+                clean.append(entry)
         with self._lock:
             self.plan = {"file": file, "tools": clean, "t": float(now or time.time())} if clean else None
 
@@ -440,8 +443,11 @@ class SpoolStore:
         """A job ended: subtract its usage. Returns {"used": [...], "low": [spools that just ran low]}."""
         now = int(now or time.time())
         used: list[dict[str, Any]] = []
+        mapping: dict[str, int] = {}
         with self._lock:
             plan, self.active = self.active, None
+            if plan:
+                mapping = {str(t["tool"]): t["slot"] for t in plan["tools"] if isinstance(t.get("tool"), int)}
             if plan:
                 factor = 1.0 if result == "finished" else max(0.0, min(1.0, float(progress or 0) / 100.0))
                 tools = plan["tools"]
@@ -459,7 +465,7 @@ class SpoolStore:
                     spool["low_sent"] = True
                     low.append(dict(spool))
             self._save()
-        return {"used": used, "low": low}
+        return {"used": used, "low": low, "mapping": mapping}
 
     def _charge(self, slot: int, grams: float, file: str, result: str, source: str, now: int) -> dict[str, Any] | None:
         spool = self.in_slot(slot)

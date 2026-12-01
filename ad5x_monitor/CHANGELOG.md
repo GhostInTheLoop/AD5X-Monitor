@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.12.0
+- **Print again.** Each row in the print history has a **Print again** button that opens the usual Start print dialog with
+  the filament slots you used last time already chosen (if they still hold filament). The slot choice is now stored with each
+  print started from the panel; older history entries have none and fall back to the file's own slots. If the file is no
+  longer on the printer you are told to upload it again.
+
 ## 0.11.0
 - **Delete files from the printer (experimental, off by default).** New option adds a **Delete** button to the Files list. No
   delete command is documented for the printer, so the app tries two forms and then checks the printer's own file list; it

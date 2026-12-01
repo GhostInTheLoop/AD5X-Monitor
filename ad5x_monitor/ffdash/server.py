@@ -640,7 +640,7 @@ def create_app(settings: Settings, backend: Backend | None = None) -> FastAPI:
             raise HTTPException(422, "Invalid tool/slot mapping")
         if body.start:
             tools = item.info.get("tools") or [{"tool_id": 0, "used_g": None}]
-            backend.spools.set_plan(item.name, [{"slot": body.mapping.get(t["tool_id"]), "grams": t.get("used_g")} for t in tools])
+            backend.spools.set_plan(item.name, [{"slot": body.mapping.get(t["tool_id"]), "grams": t.get("used_g"), "tool": t["tool_id"]} for t in tools])
         try:
             result = await run(backend.upload(str(item.path), body.start, body.leveling, item.info.get("tools", []), body.mapping))
         except HTTPException:
@@ -691,7 +691,7 @@ def create_app(settings: Settings, backend: Backend | None = None) -> FastAPI:
             raise HTTPException(422, "Invalid tool/slot mapping")
         entry = next((f for f in await backend.files() if f["name"] == body.file), None)
         # Record how colours map to slots (and their grams) *before* the print starts, so the spools can be charged at the end.
-        backend.spools.set_plan(body.file, [{"slot": body.mapping.get(t["tool_id"]), "grams": t.get("weight_g")}
+        backend.spools.set_plan(body.file, [{"slot": body.mapping.get(t["tool_id"]), "grams": t.get("weight_g"), "tool": t["tool_id"]}
                                             for t in (entry or {}).get("tools", [])])
         try:
             return await run(backend.start_print(body.file, body.leveling, body.mapping))

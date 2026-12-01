@@ -675,7 +675,14 @@ $("upload-input").addEventListener("change", (e) => { const f = e.target.files[0
 for (const ev of ["dragenter", "dragover"]) $("card-files").addEventListener(ev, (e) => { e.preventDefault(); e.currentTarget.classList.add("dropping"); });
 for (const ev of ["dragleave", "drop"]) $("card-files").addEventListener(ev, (e) => { e.preventDefault(); e.currentTarget.classList.remove("dropping"); if (ev === "drop" && e.dataTransfer.files[0]) uploadFlow(e.dataTransfer.files[0]); });
 
-async function startPrintFlow(f) {
+// <preset-slot>
+// The slot used for this colour last time, if it still holds filament; otherwise null (the caller falls back to the file's own slot).
+function presetSlot(tool, slots, preset) {
+  const id = preset && preset[tool.tool_id];
+  return id && slots.some((s) => s.id === id && s.has_filament) ? id : null;
+}
+// </preset-slot>
+async function startPrintFlow(f, preset) {
   const st = state.status;
   if (!st || !["ready", "completed", "cancelled"].includes(st.state)) { toast("Printer is busy", true); return; }
   if (st.caps.creator5) { toast("Starting prints is not supported for this model", true); return; }
@@ -688,7 +695,8 @@ async function startPrintFlow(f) {
     const grid = h("div", { class: "map" });
     for (const t of f.tools) {
       const sel = h("select", { "aria-label": `Slot for tool ${t.tool_id + 1}` });
-      for (const s of slots) sel.append(h("option", { value: String(s.id), text: `Slot ${s.id}: ${s.has_filament ? (s.name || "filament") + " " + s.color : "empty"}`, disabled: !s.has_filament, selected: s.id === t.slot_id }));
+      const want = presetSlot(t, slots, preset) ?? t.slot_id;
+      for (const s of slots) sel.append(h("option", { value: String(s.id), text: `Slot ${s.id}: ${s.has_filament ? (s.name || "filament") + " " + s.color : "empty"}`, disabled: !s.has_filament, selected: s.id === want }));
       picks.push([t.tool_id, sel]);
       grid.append(h("span", { text: `Tool ${t.tool_id + 1} (${t.material || "?"})` }), sel);
     }
@@ -841,6 +849,11 @@ function needsBlock(items) {                      // items: [{ label, grams, sel
 }
 
 const RESULT_CLASS = { finished: "pill-on", cancelled: "pill-warn", failed: "pill-off" };
+function printAgain(r) {
+  const file = state.files.find((f) => f.name === r.file);
+  if (!file) return toast("That file is no longer on the printer. Upload it again from the Files card.", true);
+  return startPrintFlow(file, r.mapping || null);
+}
 async function loadHistory() {
   let data; try { data = await api("api/prints?limit=25"); } catch (_) { return; }
   const t = data.totals;
@@ -853,6 +866,7 @@ async function loadHistory() {
       h("div", { class: "meta" }, h("div", { class: "name", text: r.file || "(unknown file)", title: r.file }),
         r.error_code ? h("div", { class: "muted", text: `error ${r.error_code}` }) : null),
       h("span", { class: "pill " + (RESULT_CLASS[r.result] || ""), text: r.result }),
+      h("button", { class: "btn small control-only", type: "button", text: "Print again", title: "Start this file again with the same filament slots", onclick: () => printAgain(r) }),
       h("span", { class: "stats", text: [fmtDur(r.duration_s), r.filament_g ? `${Number(r.filament_g).toFixed(1)} g` : null, (r.filament_cost || 0) + (r.energy_cost || 0) > 0 ? money((r.filament_cost || 0) + (r.energy_cost || 0)) : null].filter(Boolean).join(" · ") })));
   }
 }
