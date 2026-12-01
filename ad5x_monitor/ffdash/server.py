@@ -494,8 +494,6 @@ def create_app(settings: Settings, backend: Backend | None = None) -> FastAPI:
         st = backend.status()
         if st.get("caps", {}).get("creator5"):
             raise HTTPException(409, "Uploading is not supported on Creator 5 series printers")
-        if st.get("state") not in IDLE_STATES:
-            raise HTTPException(409, "Printer is busy")
         try:
             declared = int(request.headers["content-length"]) if request.headers.get("content-length", "").isdigit() else None
             item = await store.receive(name, request.stream(), declared)
@@ -514,8 +512,6 @@ def create_app(settings: Settings, backend: Backend | None = None) -> FastAPI:
         st = backend.status()
         if st.get("caps", {}).get("creator5"):
             raise HTTPException(409, "Uploading is not supported on Creator 5 series printers")
-        if st.get("state") not in IDLE_STATES:
-            raise HTTPException(409, "Printer is busy")
         try:
             item = await store.receive(body.name, slicer.chunks(body.name), slicer.size_of(body.name))
         except UploadError as err:

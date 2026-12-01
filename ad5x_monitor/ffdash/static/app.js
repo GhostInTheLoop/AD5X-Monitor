@@ -465,7 +465,7 @@ function pickSlot(tool, slots, used) {
 async function uploadFlow(file) {
   const st = state.status, lim = state.cfg.limits.upload_mb;
   if (state.cfg.read_only) return toast("Dashboard is in read-only mode", true);
-  if (!st || !IDLE.includes(st.state)) return toast("Printer is busy", true);
+  if (!st) return;
   if (st.caps.creator5) return toast("Uploading is not supported for this model", true);
   if (!/\.(gcode|3mf|gx)$/i.test(file.name)) return toast("Only .gcode, .3mf and .gx files can be sent", true);
   if (file.size > lim * 1024 * 1024) return toast(`File is larger than the ${lim} MB limit`, true);
@@ -482,6 +482,7 @@ async function sendFlow(info) {
   const st = state.status, status = $("upload-status");
   const slots = (st.station && st.station.slots) || [];
   const body = h("div", {}, h("p", {}, h("strong", { text: info.name })));
+  if (!IDLE.includes(st.state)) body.append(h("p", { class: "muted", text: "The printer is busy, so this file can be reviewed now but not sent until the current job has finished." }));
   if (info.has_preview) body.append(h("img", { class: "upload-preview", alt: "Preview of the sliced model", src: `api/uploads/${info.id}/preview` }));
   const facts = [fmtBytes(info.size), info.estimated_time_s ? fmtDur(info.estimated_time_s) : null, info.weight_g ? `${Number(info.weight_g).toFixed(1)} g` : null, info.layers ? `${info.layers} layers` : null].filter(Boolean);
   body.append(h("div", { class: "info-line muted", text: facts.join(" · ") }));
@@ -543,7 +544,7 @@ async function loadSlicerFiles() {
 async function stageSlicerFile(name) {
   const st = state.status;
   if (state.cfg.read_only) return toast("Dashboard is in read-only mode", true);
-  if (!st || !IDLE.includes(st.state)) return toast("Printer is busy", true);
+  if (!st) return;
   if (st.caps.creator5) return toast("Uploading is not supported for this model", true);
   const status = $("upload-status"); status.hidden = false; status.textContent = `Reading ${name}…`;
   let info;

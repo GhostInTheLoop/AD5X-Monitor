@@ -1,4 +1,5 @@
 import asyncio
+import time
 import io
 import zipfile
 from pathlib import Path
@@ -162,7 +163,7 @@ def test_upload_guards_busy_read_only_and_discard():
     with c:
         info = c.put("/api/uploads", params={"name": "p.gcode"}, content=b"G1\n", headers=H).json()
         b.state = "printing"
-        assert c.put("/api/uploads", params={"name": "q.gcode"}, content=b"G1\n", headers=H).status_code == 409
+        assert c.put("/api/uploads", params={"name": "q.gcode"}, content=b"G1\n", headers=H).status_code == 200      # staging is allowed while printing
         send = {"start": True, "confirm": True, "mapping": {"0": 1}}
         assert c.post(f"/api/uploads/{info['id']}/send", json=send, headers=H).status_code == 409
         assert c.delete(f"/api/uploads/{info['id']}", headers=H).status_code == 200
@@ -213,3 +214,18 @@ def test_ad5x_real_backend_builds_slot_mappings_and_other_models_use_plain_uploa
     rb._status = {"caps": {"creator5": True}}
     with pytest.raises(CommandError):
         asyncio.run(rb.upload("/tmp/x/part.gcode", False, True, [], {}))
+
+
+def test_upload_logs_whether_a_drawing_could_be_built_and_staging_never_touches_the_printer(caplog):
+    import logging
+    c, b = client()
+    with caplog.at_level(logging.INFO, logger="ffdash"), c:
+        b.state = "printing"
+        info = c.put("/api/uploads", params={"name": "p.gcode"}, content=b"G1 X1 Y1\n", headers=H).json()
+        for _ in range(100):
+            if any("3D drawing for 'p.gcode'" in r.getMessage() for r in caplog.records):
+                break
+            time.sleep(0.05)
+        assert c.delete(f"/api/uploads/{info['id']}", headers=H).status_code == 200
+    assert any("3D drawing for 'p.gcode'" in r.getMessage() for r in caplog.records)
+    assert b.calls == []                                                                              # staging only prepares a file

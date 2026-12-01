@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.2
+- You can now upload (or pick a slicer file) and review it while a print is running; sending still waits until the printer is
+  idle, and the review dialog says so.
+- The log says, as soon as a file is uploaded, whether a 3D drawing could be built and how many layers it has.
+
 ## 0.8.1
 - The log now says whether a 3D drawing was saved for a sent file (or why not), and the Job card says when a drawing exists
   but is not shown because its layer count differs from the printer's, instead of always blaming "not sent with Upload".

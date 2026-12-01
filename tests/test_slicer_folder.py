@@ -185,7 +185,7 @@ def test_staging_guards(tmp_path):
         r = stage("weird<name>.gcode")
         assert r.status_code == 200 and r.json()["name"] == "weird_name_.gcode"      # the printer-side name is cleaned
         b.state = "printing"
-        assert stage("a.gcode").status_code == 409                                   # busy
+        assert stage("a.gcode").status_code == 200                                   # staging is allowed while printing; sending is not (see test_uploads)
     ro, rb = client(tmp_path, d, read_only=True)
     with ro:
         assert ro.post("/api/slicer-files/stage", json={"name": "a.gcode"}, headers=H).status_code == 403
