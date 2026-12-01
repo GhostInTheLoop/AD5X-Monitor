@@ -20,6 +20,7 @@ from urllib.parse import urlparse
 from .config import Settings
 from .events import Notifier
 from .hass import HomeAssistant
+from .snapshot import capture_jpeg
 from .jobs import JobTracker
 from .maintenance import MaintenanceStore
 from .spools import SpoolStore
@@ -61,6 +62,7 @@ class Backend(Protocol):
     async def set_fan(self, fan: str, percent: int) -> bool: ...
     def prints(self, limit: int = 50) -> dict[str, Any]: ...
     def all_prints(self) -> list[dict[str, Any]]: ...
+    def load_snapshot(self, ts: int) -> bytes | None: ...
     def prints_summary(self) -> dict[str, Any]: ...
     def clear_prints(self) -> None: ...
     def save_preview(self, name: str, blob: bytes) -> None: ...
@@ -110,7 +112,7 @@ class RealBackend:
         self.maintenance = MaintenanceStore(self._store)
         self._ha = HomeAssistant(settings.ha_token, settings.ha_api, spools=self.spools, low_g=settings.spool_low_g, maintenance=self.maintenance)
         self._jobs = JobTracker(Notifier(settings.webhook_url), self._store, settings.cooled_below, settings.stall_minutes, spools=self.spools, ha=self._ha, maintenance=self.maintenance,
-                               kwh_price=settings.kwh_price, printer_watts=settings.printer_watts)
+                               kwh_price=settings.kwh_price, printer_watts=settings.printer_watts, snapshot=self._take_snapshot)
         self._link_up = False   # currently talking to the printer
         self._was_up = False    # has ever talked to the printer
         self._fails = 0
@@ -347,6 +349,17 @@ class RealBackend:
 
     def all_prints(self) -> list[dict[str, Any]]:
         return self._store.all_prints()
+
+    def load_snapshot(self, ts: int) -> bytes | None:
+        return self._store.load_snapshot(ts)
+
+    async def _take_snapshot(self, rec: dict[str, Any]) -> None:
+        """A print ended: keep one camera picture of it (if there is a camera)."""
+        url = self.camera_url
+        if url and rec.get("ended"):
+            data = await capture_jpeg(url)
+            if data:
+                self._store.save_snapshot(rec["ended"], data)
 
     def prints_summary(self) -> dict[str, Any]:
         return self._store.summary()
@@ -623,7 +636,7 @@ class MockBackend:
         self.maintenance = MaintenanceStore(self._store)
         self._ha = HomeAssistant(settings.ha_token, settings.ha_api, spools=self.spools, low_g=settings.spool_low_g, maintenance=self.maintenance)
         self._jobs = JobTracker(Notifier(settings.webhook_url), self._store, settings.cooled_below, settings.stall_minutes, spools=self.spools, ha=self._ha, maintenance=self.maintenance,
-                               kwh_price=settings.kwh_price, printer_watts=settings.printer_watts)
+                               kwh_price=settings.kwh_price, printer_watts=settings.printer_watts, snapshot=self._take_snapshot)
         self.fans = {"cooling": 100, "chamber": 0}
         self._layer_cache: dict[str, int] = {}
         self.slots = [
@@ -658,6 +671,17 @@ class MockBackend:
 
     def all_prints(self) -> list[dict[str, Any]]:
         return self._store.all_prints()
+
+    def load_snapshot(self, ts: int) -> bytes | None:
+        return self._store.load_snapshot(ts)
+
+    async def _take_snapshot(self, rec: dict[str, Any]) -> None:
+        """A print ended: keep one camera picture of it (if there is a camera)."""
+        url = self.camera_url
+        if url and rec.get("ended"):
+            data = await capture_jpeg(url)
+            if data:
+                self._store.save_snapshot(rec["ended"], data)
 
     def prints_summary(self) -> dict[str, Any]:
         return self._store.summary()

@@ -934,6 +934,8 @@ async function loadHistory() {
   const list = $("history"); list.replaceChildren();
   for (const r of data.items) {
     list.append(h("li", {},
+      r.snapshot ? h("a", { href: `api/prints/snapshot/${r.ended}`, target: "_blank", rel: "noopener noreferrer", title: "How it looked when the print ended" },
+        h("img", { class: "snap", alt: "Camera picture from the end of this print", loading: "lazy", src: `api/prints/snapshot/${r.ended}` })) : null,
       h("span", { class: "when", text: new Date(r.ended * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) }),
       h("div", { class: "meta" }, h("div", { class: "name", text: r.file || "(unknown file)", title: r.file }),
         r.error_code ? h("div", { class: "muted", text: `error ${r.error_code}` }) : null),

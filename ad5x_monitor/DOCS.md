@@ -139,6 +139,14 @@ button. It is off by default because **no delete command is documented for this 
 - If it does not work on your printer, delete files on the printer's own screen. Please tell me what the log says: the lines
   `Delete attempt ...` show which command forms were tried and whether the file was still there afterwards.
 
+## A camera picture with each print
+If the printer has a camera, the app takes one picture from it when a print ends (finished, cancelled or failed) and shows it
+as a small thumbnail on that row of the **Print history**; click it to see it larger. It is best effort: no camera, a camera
+that does not answer within a few seconds, or a picture that is not a normal JPEG simply means no thumbnail. Only the camera
+address the printer itself reports is contacted. The newest 60 pictures are kept in the add-on's data folder (about 50-150 KB
+each) and **Clear** on the history removes them too. They show whatever the camera sees, so think about that before sharing.
+Time-lapse is not included.
+
 ## Export and weekly summary
 Under **Print history**, two lines show the last 7 and the last 30 days: number of prints (and how many finished), print hours,
 filament grams and cost. **Export CSV** downloads the whole history as `ad5x-prints.csv`, oldest first, with the columns
