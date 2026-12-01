@@ -121,7 +121,7 @@ colour's grams in the **Send** dialog ("Needs about 340.0 g (£6.80)"), and in t
 - **Electricity** is optional: set **Electricity price per kWh** and **Printer average power (W)** in the options and each
   print also gets an electricity cost (hours x kW x price). It is an estimate from your average figure; a smart plug with
   power monitoring will tell you the real average. Leave either at 0 to leave electricity out.
-- Set the **Currency symbol** in the options (default `$`). All costs are estimates, in your own currency; nothing is converted.
+- Set the **Currency symbol** in the options (default `£`; change it for another currency, for example `$` or `EUR`). All costs are estimates, in your own currency; nothing is converted.
 
 ## Preheat and cool down
 The **Preheat** buttons set the nozzle and bed for a material in one click: PLA 210/60, PETG 240/80, ABS 250/100,

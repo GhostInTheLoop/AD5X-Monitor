@@ -149,7 +149,7 @@ def test_settings_for_costs_are_clamped_and_validated():
     assert (big.kwh_price, big.printer_watts) == (10.0, 2000)
     neg = Settings.from_env({"FF_MOCK": "1", "FF_KWH_PRICE": "-3", "FF_PRINTER_WATTS": "-5"})
     assert (neg.kwh_price, neg.printer_watts) == (0.0, 0)
-    assert Settings.from_env({"FF_MOCK": "1"}).currency == "$"
+    assert Settings.from_env({"FF_MOCK": "1"}).currency == "£"
     for bad in ("<b>", "EURO!", "a&b", "\x00", "'x", '"', "12345"):
         with pytest.raises(ConfigError):
             Settings(mock=True, currency=bad).validate()
@@ -161,7 +161,7 @@ def test_the_page_gets_the_currency_and_the_options_exist():
     with c:
         assert c.get("/api/config").json()["currency"] == "£"
     cfg = yaml.safe_load((ROOT / "ad5x_monitor/config.yaml").read_text())
-    assert cfg["options"]["currency"] == "$" and cfg["options"]["electricity_price"] == 0 and cfg["options"]["printer_watts"] == 0
+    assert cfg["options"]["currency"] == "£" and cfg["options"]["electricity_price"] == 0 and cfg["options"]["printer_watts"] == 0
     assert cfg["schema"]["electricity_price"] == "float(0,10)" and cfg["schema"]["printer_watts"] == "int(0,2000)"
     assert set(cfg["options"]) == set(cfg["schema"])
     tr = yaml.safe_load((ROOT / "ad5x_monitor/translations/en.yaml").read_text())
