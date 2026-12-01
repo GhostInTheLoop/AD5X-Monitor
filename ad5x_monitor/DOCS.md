@@ -112,6 +112,17 @@ Both are stored in the add-on's own persistent storage (`/data/ffdash`), readabl
 if you uninstall the add-on. File names are part of the history; **Clear** in the card empties the print list.
 Filament weights are the printer's estimates, not measurements. The last 500 prints are kept.
 
+## Cost of a print
+Give each spool a **Price paid** (when you add or edit it) and every print is charged for the filament it used:
+grams used x price / full spool weight. The cost appears on the history row, in the history summary, next to each
+colour's grams in the **Send** dialog ("Needs about 340.0 g (£6.80)"), and in the spool's usage list.
+- The cost is fixed when the print ends, so changing a spool's price later does not change past prints.
+- A spool without a price adds nothing (it is not counted as free). A cancelled or failed print is charged for what it used.
+- **Electricity** is optional: set **Electricity price per kWh** and **Printer average power (W)** in the options and each
+  print also gets an electricity cost (hours x kW x price). It is an estimate from your average figure; a smart plug with
+  power monitoring will tell you the real average. Leave either at 0 to leave electricity out.
+- Set the **Currency symbol** in the options (default `$`). All costs are estimates, in your own currency; nothing is converted.
+
 ## Preheat and cool down
 The **Preheat** buttons set the nozzle and bed for a material in one click: PLA 210/60, PETG 240/80, ABS 250/100,
 TPU 225/50 (°C, nozzle/bed). They are capped by the **Maximum nozzle/bed** options and work only while the printer

@@ -61,6 +61,9 @@ class Settings:
     slicer_url: str = ""
     ha_token: str = field(default="", repr=False)     # Supervisor token: lets the add-on publish entities to Home Assistant
     ha_api: str = "http://supervisor/core/api"
+    currency: str = "$"                  # shown in front of costs
+    kwh_price: float = 0.0               # price of one kWh; with printer_watts it gives the electricity cost of a print
+    printer_watts: int = 0               # the printer's average power draw while printing (0 = do not count electricity)
     cooled_below: int = 40        # "bed cooled" alert: bed temperature (C) the bed must drop below after a print
     stall_minutes: int = 20       # "stalled" alert: minutes without progress while printing
     spool_low_g: int = 50         # "spool_low" alert: remaining grams at or below which a spool counts as low (0 = off)
@@ -99,6 +102,9 @@ class Settings:
             slicer_url=e.get("FF_SLICER_URL", "").strip(),
             ha_token=e.get("FF_HA_TOKEN", "").strip(),
             ha_api=e.get("FF_HA_API", "http://supervisor/core/api").strip(),
+            currency=e.get("FF_CURRENCY", "$").strip(),
+            kwh_price=max(0.0, min(10.0, float(e.get("FF_KWH_PRICE", "0") or 0))),
+            printer_watts=max(0, min(2000, int(float(e.get("FF_PRINTER_WATTS", "0") or 0)))),
             data_dir=e.get("FF_DATA_DIR", "").strip(),
             cooled_below=max(25, min(80, int(e.get("FF_COOLED_BELOW", "40")))),
             stall_minutes=max(5, min(240, int(e.get("FF_STALL_MINUTES", "20")))),
@@ -126,6 +132,8 @@ class Settings:
             u = urlparse(self.slicer_url)
             if u.scheme not in ("http", "https") or not u.hostname or u.username or u.password or " " in self.slicer_url or len(self.slicer_url) > 300:
                 raise ConfigError("The slicer address must be an http:// or https:// link without a user name or password")
+        if len(self.currency) > 4 or any(ord(c) < 32 or c in "<>&\"'" for c in self.currency):
+            raise ConfigError("The currency symbol must be 0-4 plain characters such as $, £ or EUR")
         if self.ha_token:
             from urllib.parse import urlparse
 
