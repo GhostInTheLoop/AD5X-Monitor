@@ -15,8 +15,8 @@ END_RESULT = {"finished": "finished", "cancelled": "cancelled", "failed": "faile
 class JobTracker:
     def __init__(self, notifier: Notifier, store: DataStore, cooled_below: float = 40.0, stall_minutes: float = 20.0,
                  offline_after: float = 120.0, spools: SpoolStore | None = None, ha: Any = None,
-                 kwh_price: float = 0.0, printer_watts: float = 0.0) -> None:
-        self.spools, self.ha = spools, ha
+                 kwh_price: float = 0.0, printer_watts: float = 0.0, maintenance: Any = None) -> None:
+        self.spools, self.ha, self.maintenance = spools, ha, maintenance
         self.kwh_price, self.printer_watts = kwh_price, printer_watts
         self.events = JobEvents(cooled_below, stall_minutes)
         self.notifier, self.store, self.offline_after = notifier, store, offline_after
@@ -78,6 +78,10 @@ class JobTracker:
             if self.kwh_price > 0 and self.printer_watts > 0 and dur > 0:     # electricity: average draw x time x price per kWh
                 rec["energy_cost"] = round(dur / 3600 * self.printer_watts / 1000 * self.kwh_price, 2)
             self.store.add_print(rec)
+            if self.maintenance is not None and dur > 0:                 # print hours for the maintenance reminders
+                for t in self.maintenance.add_seconds(dur):
+                    follow_ups.append(self.events.make("maintenance_due", None, task=t["name"], overdue_h=abs(t["left_h"]),
+                                                       every_h=t["every_h"], print_hours=t["print_hours"]))
         self._send(ev)
         for extra in follow_ups:
             self._send(extra)

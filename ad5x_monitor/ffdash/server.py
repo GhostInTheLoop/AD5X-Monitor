@@ -19,6 +19,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from .events import ACTIVE
+from .maintenance import MaintenanceError
 from .backend import IDLE_STATES, Backend, CommandError, make_backend, sniff_image_type
 from .config import Settings, is_loopback
 from .slicer import SlicerFolder
@@ -127,6 +128,15 @@ class SendBody(BaseModel):
     leveling: bool = True
     confirm: bool = False
     mapping: dict[int, int] = Field(default_factory=dict)  # tool index -> material station slot (1-4)
+
+
+class MaintenanceBody(BaseModel):
+    name: str | None = None
+    every_h: float | None = None
+
+
+class HoursBody(BaseModel):
+    hours: float
 
 
 class DeleteFileBody(BaseModel):
@@ -312,6 +322,44 @@ def create_app(settings: Settings, backend: Backend | None = None) -> FastAPI:
         while len(thumb_cache) > THUMB_KEPT:
             thumb_cache.pop(next(iter(thumb_cache)))
         return data
+
+    # ---- maintenance reminders (counted in print hours)
+    def maint_call(fn, *args):
+        try:
+            return fn(*args)
+        except MaintenanceError as err:
+            raise HTTPException(err.status, str(err)) from err
+
+    @app.get("/api/maintenance")
+    async def maintenance_view():
+        return backend.maintenance.view()
+
+    @app.post("/api/maintenance/tasks")
+    async def maintenance_create(body: MaintenanceBody, request: Request):
+        need_control(request, "maintenance-add")
+        return maint_call(backend.maintenance.create, body.name, body.every_h)
+
+    @app.put("/api/maintenance/tasks/{tid}")
+    async def maintenance_update(tid: str, body: MaintenanceBody, request: Request):
+        need_control(request, "maintenance-edit")
+        return maint_call(backend.maintenance.update, tid, body.model_dump(exclude_none=True))
+
+    @app.post("/api/maintenance/tasks/{tid}/done")
+    async def maintenance_done(tid: str, request: Request):
+        need_control(request, "maintenance-done")
+        return maint_call(backend.maintenance.done, tid)
+
+    @app.delete("/api/maintenance/tasks/{tid}")
+    async def maintenance_delete(tid: str, request: Request):
+        need_control(request, "maintenance-delete")
+        maint_call(backend.maintenance.delete, tid)
+        return {"ok": True}
+
+    @app.put("/api/maintenance/hours")
+    async def maintenance_hours(body: HoursBody, request: Request):
+        need_control(request, "maintenance-hours")
+        maint_call(backend.maintenance.set_hours, body.hours)
+        return backend.maintenance.view()
 
     @app.post("/api/files/delete")
     async def delete_file(body: DeleteFileBody, request: Request):

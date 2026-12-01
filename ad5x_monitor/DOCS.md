@@ -145,6 +145,17 @@ filament slots you used last time already selected (as long as those slots still
 slots are remembered for prints started from this panel; for others the file's own slots are offered. The file must still be
 on the printer: otherwise upload it again from the Files card.
 
+## Maintenance reminders
+The **Maintenance** card keeps a list of jobs (clean the extruder, check the nozzle, lubricate the rails, check the belts)
+and how many **print hours** may pass between them. The app adds up the time of every print that ends while it is running
+(finished, cancelled or failed). A job turns **due soon** when little is left and **due** when its hours are used up.
+- You mark a job **Done** yourself; the app never touches the printer. Use **Edit** to change a job or its interval,
+  **Add job** for your own, and **Set hours...** to start from the hours your printer already has.
+- The starting jobs and intervals are only suggestions; change them to match your printer and what its maker recommends.
+- When a job becomes due you get one alert (`maintenance_due`, sent to the alert webhook and as the Home Assistant event
+  `ad5x_monitor_maintenance_due`), and the sensors `sensor.ad5x_print_hours` and `binary_sensor.ad5x_maintenance_due` show it.
+- The hours are counted from when you install this version. Prints made before that, or while the app was stopped, are not counted.
+
 ## Preheat and cool down
 The **Preheat** buttons set the nozzle and bed for a material in one click: PLA 210/60, PETG 240/80, ABS 250/100,
 TPU 225/50 (°C, nozzle/bed). They are capped by the **Maximum nozzle/bed** options and work only while the printer
@@ -245,13 +256,14 @@ setting anything up. Turn it off with the option **Home Assistant sensors and ev
 | `sensor.ad5x_nozzle_temperature`, `sensor.ad5x_bed_temperature` | current temperature (attribute: target) |
 | `sensor.ad5x_elapsed_time`, `sensor.ad5x_time_remaining` | minutes |
 | `sensor.ad5x_end_time` | estimated finish, as a timestamp (shows as "in 3 hours" on a dashboard) |
+| `sensor.ad5x_print_hours`, `binary_sensor.ad5x_maintenance_due` | print hours counted by the app, and whether a maintenance job is due |
 | `sensor.ad5x_slot_1` ... `_4` | the filament in each slot (attributes: colour, spool name, grams left, low) |
 | `binary_sensor.ad5x_online`, `_printing`, `_problem`, `_spool_low` | on/off flags |
 
 When the printer cannot be reached the sensors show `unavailable`; while the add-on is stopped they do too.
 
 **Events** are fired for every print alert, named `ad5x_monitor_` plus the alert: `ad5x_monitor_started`, `_paused`,
-`_resumed`, `_finished`, `_cancelled`, `_failed`, `_cooled`, `_runout`, `_stalled`, `_offline`, `_reconnected`, `_spool_low`.
+`_resumed`, `_finished`, `_cancelled`, `_failed`, `_cooled`, `_runout`, `_stalled`, `_offline`, `_reconnected`, `_spool_low`, `_maintenance_due`.
 The event data is the same message the webhook receives (file, progress, layers, grams used ...). Example automation:
 
 ```yaml

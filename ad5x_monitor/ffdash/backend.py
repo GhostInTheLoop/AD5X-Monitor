@@ -21,6 +21,7 @@ from .config import Settings
 from .events import Notifier
 from .hass import HomeAssistant
 from .jobs import JobTracker
+from .maintenance import MaintenanceStore
 from .spools import SpoolStore
 from .store import DataStore, StorageHealth
 
@@ -104,8 +105,9 @@ class RealBackend:
         self._files_cache: list[dict[str, Any]] = []
         self._deleted: set[str] = set()     # files we deleted, hidden until the printer's own full list stops showing them
         self._wake = asyncio.Event()
-        self._ha = HomeAssistant(settings.ha_token, settings.ha_api, spools=self.spools, low_g=settings.spool_low_g)
-        self._jobs = JobTracker(Notifier(settings.webhook_url), self._store, settings.cooled_below, settings.stall_minutes, spools=self.spools, ha=self._ha,
+        self.maintenance = MaintenanceStore(self._store)
+        self._ha = HomeAssistant(settings.ha_token, settings.ha_api, spools=self.spools, low_g=settings.spool_low_g, maintenance=self.maintenance)
+        self._jobs = JobTracker(Notifier(settings.webhook_url), self._store, settings.cooled_below, settings.stall_minutes, spools=self.spools, ha=self._ha, maintenance=self.maintenance,
                                kwh_price=settings.kwh_price, printer_watts=settings.printer_watts)
         self._link_up = False   # currently talking to the printer
         self._was_up = False    # has ever talked to the printer
@@ -610,8 +612,9 @@ class MockBackend:
         self.health = StorageHealth(bool(settings.data_dir))
         self._store = DataStore(settings.data_dir or None, health=self.health)
         self.spools = SpoolStore(settings.data_dir or None, settings.spool_low_g, health=self.health)
-        self._ha = HomeAssistant(settings.ha_token, settings.ha_api, spools=self.spools, low_g=settings.spool_low_g)
-        self._jobs = JobTracker(Notifier(settings.webhook_url), self._store, settings.cooled_below, settings.stall_minutes, spools=self.spools, ha=self._ha,
+        self.maintenance = MaintenanceStore(self._store)
+        self._ha = HomeAssistant(settings.ha_token, settings.ha_api, spools=self.spools, low_g=settings.spool_low_g, maintenance=self.maintenance)
+        self._jobs = JobTracker(Notifier(settings.webhook_url), self._store, settings.cooled_below, settings.stall_minutes, spools=self.spools, ha=self._ha, maintenance=self.maintenance,
                                kwh_price=settings.kwh_price, printer_watts=settings.printer_watts)
         self.fans = {"cooling": 100, "chamber": 0}
         self._layer_cache: dict[str, int] = {}

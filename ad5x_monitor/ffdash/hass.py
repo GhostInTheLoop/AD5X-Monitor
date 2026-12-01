@@ -38,7 +38,7 @@ def _iso(ts: float) -> str:
     return datetime.fromtimestamp(ts, timezone.utc).replace(microsecond=0).isoformat()
 
 
-def entities(st: dict[str, Any], spools: Any = None, low_g: float = 0.0) -> dict[str, tuple[str, dict[str, Any]]]:
+def entities(st: dict[str, Any], spools: Any = None, low_g: float = 0.0, maintenance: Any = None) -> dict[str, tuple[str, dict[str, Any]]]:
     """Describe the printer as Home Assistant entities: ``{entity_id: (state, attributes)}``."""
     online = bool(st.get("connected"))
     state = str(st.get("state") or "unknown") if online else "offline"
@@ -84,6 +84,13 @@ def entities(st: dict[str, Any], spools: Any = None, low_g: float = 0.0) -> dict
     put("binary_sensor.ad5x_problem", "on" if online and (state == "error" or bool(st.get("error_code"))) else "off", "Problem",
         device_class="problem", error_code=st.get("error_code") or "")
 
+    if maintenance is not None:                                     # print hours and whether any maintenance job is due
+        view = maintenance.view()
+        put("sensor.ad5x_print_hours", num(view["total_h"]), "Print hours", device_class="duration", unit_of_measurement="h",
+            state_class="total_increasing", icon="mdi:timer-cog-outline")
+        due = [t["name"] for t in view["tasks"] if t["state"] == "overdue"]
+        put("binary_sensor.ad5x_maintenance_due", "on" if due else "off", "Maintenance due", device_class="problem", icon="mdi:wrench-clock",
+            jobs=due)
     slots = (st.get("station") or {}).get("slots") or []
     any_low = False
     for s in slots:
@@ -107,10 +114,11 @@ class HomeAssistant:
     """Pushes entities and events to Home Assistant. Every failure is logged (without the token) and swallowed."""
 
     def __init__(self, token: str = "", api: str = DEFAULT_API, spools: Any = None, low_g: float = 0.0,
-                 refresh_s: float = 60.0, clock: Any = time.monotonic) -> None:
+                 refresh_s: float = 60.0, clock: Any = time.monotonic, maintenance: Any = None) -> None:
         self.token = token or ""
         self.api = (api or DEFAULT_API).rstrip("/")
         self.spools, self.low_g, self.refresh_s, self._clock = spools, low_g, refresh_s, clock
+        self.maintenance = maintenance
         self._sent: dict[str, str] = {}
         self._full_at = -1e9
         self._retry_at = 0.0
@@ -155,7 +163,7 @@ class HomeAssistant:
             now = self._clock()
             full = force or now - self._full_at >= self.refresh_s
             todo = {}
-            for eid, (value, attrs) in entities(st, self.spools, self.low_g).items():
+            for eid, (value, attrs) in entities(st, self.spools, self.low_g, self.maintenance).items():
                 key = json.dumps([value, attrs], sort_keys=True, default=str)
                 if full or self._sent.get(eid) != key:
                     todo[eid] = (key, {"state": value, "attributes": attrs})

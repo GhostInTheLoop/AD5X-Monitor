@@ -859,6 +859,54 @@ function needsBlock(items) {                      // items: [{ label, grams, sel
 }
 
 const RESULT_CLASS = { finished: "pill-on", cancelled: "pill-warn", failed: "pill-off" };
+// ------------------------------------------------------------ maintenance reminders (print hours)
+const MAINT_PILL = { ok: "pill-on", soon: "pill-warn", overdue: "pill-off" };
+const MAINT_WORD = { ok: "ok", soon: "due soon", overdue: "due" };
+function maintLeft(t) { return t.left_h <= 0 ? `overdue by ${Math.abs(t.left_h)} h` : `due in ${t.left_h} h`; }
+async function loadMaintenance() {
+  let d; try { d = await api("api/maintenance"); } catch (_) { return; }
+  state.maint = d;
+  $("maint-summary").textContent = `${d.total_h} print hours counted by this app` + (d.due ? ` · ${d.due} job${d.due === 1 ? "" : "s"} due` : "") + ". You mark a job done yourself.";
+  const list = $("maint-list"); list.replaceChildren();
+  if (!d.tasks.length) { list.append(h("li", { class: "muted", text: "No jobs yet. Add one." })); return; }
+  for (const t of d.tasks) {
+    list.append(h("li", {},
+      h("div", { class: "meta" }, h("div", { class: "name", text: t.name, title: t.name }), h("div", { class: t.state === "overdue" ? "short" : "muted", text: `${maintLeft(t)} · every ${t.every_h} h` })),
+      h("span", { class: "pill " + MAINT_PILL[t.state], text: MAINT_WORD[t.state] }),
+      h("button", { class: "btn small control-only", type: "button", text: "Done", title: "Mark this job as done now", onclick: () => maintAct(`api/maintenance/tasks/${t.id}/done`, {}, "Marked done") }),
+      h("button", { class: "btn small btn-ghost control-only", type: "button", text: "Edit", onclick: () => editMaint(t) }),
+      h("button", { class: "btn small btn-danger control-only", type: "button", text: "Delete", onclick: () => deleteMaint(t) })));
+  }
+}
+async function maintAct(path, body, okMsg, method) {
+  try { await api(path, body, method); if (okMsg) toast(okMsg); } catch (e) { if (e.status !== 401) toast(e.message, true); }
+  loadMaintenance();
+}
+async function editMaint(t) {
+  const name = h("input", { id: "mt-name", type: "text", maxlength: "60", value: t ? t.name : "", placeholder: "e.g. Check the nozzle" });
+  const every = h("input", { id: "mt-every", type: "number", min: "1", max: "100000", step: "1", value: t ? String(t.every_h) : "200" });
+  const body = h("div", {}, h("div", { class: "field-grid" }, h("span", { text: "Job" }), name, h("span", { text: "Every (print hours)" }), every));
+  if (!(await confirmDialog(t ? "Edit job" : "Add job", body, "Save"))) return;
+  const data = { name: name.value, every_h: parseFloat(every.value) };
+  if (Number.isNaN(data.every_h)) return toast("Enter the number of print hours", true);
+  await maintAct(t ? `api/maintenance/tasks/${t.id}` : "api/maintenance/tasks", data, t ? "Job updated" : "Job added", t ? "PUT" : undefined);
+}
+async function deleteMaint(t) {
+  if (await confirmDialog("Delete this job?", h("p", {}, h("strong", { text: t.name }), " will be removed from the list."), "Delete", true)) await maintAct(`api/maintenance/tasks/${t.id}`, undefined, "Job deleted", "DELETE");
+}
+async function setPrintHours() {
+  const total = state.maint ? state.maint.total_h : 0;
+  const hours = h("input", { id: "mt-hours", type: "number", min: "0", max: "100000", step: "0.1", value: String(total) });
+  const body = h("div", {}, h("p", { class: "muted", text: "The app counts the print time of every print that ends while it runs. Change the total to start from the hours your printer already has." }),
+    h("div", { class: "field-grid" }, h("span", { text: "Print hours" }), hours));
+  if (!(await confirmDialog("Set print hours", body, "Save"))) return;
+  const v = parseFloat(hours.value);
+  if (Number.isNaN(v)) return toast("Enter the hours as a number", true);
+  await maintAct("api/maintenance/hours", { hours: v }, "Print hours updated", "PUT");
+}
+$("maint-add").addEventListener("click", () => editMaint(null));
+$("maint-hours").addEventListener("click", setPrintHours);
+
 function printAgain(r) {
   const file = state.files.find((f) => f.name === r.file);
   if (!file) return toast("That file is no longer on the printer. Upload it again from the Files card.", true);
@@ -905,8 +953,8 @@ async function start() {
   const sp = $("speed"); sp.min = state.cfg.limits.speed[0]; sp.max = state.cfg.limits.speed[1];
   temp.max = state.cfg.limits.nozzle;
   buildPresets();
-  await Promise.all([refreshStatus(), refreshHistory(), loadFiles(), loadHistory(), loadSpools(), loadSlicerFiles()]);
-  state.timers.push(setInterval(refreshStatus, 2000), setInterval(refreshHistory, 10000), setInterval(loadHistory, 60000), setInterval(loadSpools, 60000), setInterval(() => { if (!document.hidden) loadSlicerFiles(); }, 15000));
+  await Promise.all([refreshStatus(), refreshHistory(), loadFiles(), loadHistory(), loadSpools(), loadSlicerFiles(), loadMaintenance()]);
+  state.timers.push(setInterval(refreshStatus, 2000), setInterval(refreshHistory, 10000), setInterval(loadHistory, 60000), setInterval(loadSpools, 60000), setInterval(loadMaintenance, 60000), setInterval(() => { if (!document.hidden) loadSlicerFiles(); }, 15000));
 }
 
 // ------------------------------------------------------------ controls
