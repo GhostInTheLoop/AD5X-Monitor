@@ -240,6 +240,7 @@ def create_app(settings: Settings, backend: Backend | None = None) -> FastAPI:
             "storage": backend.health.snapshot(),
             "slicer_url": settings.slicer_url,
             "currency": settings.currency,
+            "energy": {"kwh_price": settings.kwh_price, "watts": settings.printer_watts},
             "limits": {"nozzle": settings.max_nozzle, "bed": settings.max_bed, "speed": [settings.min_speed, settings.max_speed], "upload_mb": settings.max_upload_mb},
             "presets": {n: {"nozzle": t, "bed": b} for n, (t, b) in presets.items()},
         }

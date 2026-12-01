@@ -441,18 +441,49 @@ function setupCamera(st) {
 document.addEventListener("visibilitychange", () => { if (state.status) setupCamera(state.status); });
 
 // ------------------------------------------------------------ files
+// <cost-estimate>
+// A rough price for a file in the printer's list, from the spools you have: each colour uses the spool in the slot the file was
+// sliced for, else the average price per gram of your priced spools of the same material. null when it cannot be worked out.
+function pricePerG(sp) { return sp && sp.price > 0 && sp.initial_g > 0 ? sp.price / sp.initial_g : 0; }
+function estimateCost(f) {
+  const tools = (f.tools || []).filter((t) => t.weight_g > 0);
+  if (!tools.length) return null;
+  let total = 0;
+  for (const t of tools) {
+    let p = pricePerG(state.spools.find((s) => s.slot === t.slot_id && !s.archived));
+    if (!p && t.material) {
+      const same = state.spools.filter((s) => !s.archived && pricePerG(s) && String(s.material).toUpperCase() === String(t.material).toUpperCase());
+      if (same.length) p = same.reduce((a, s) => a + pricePerG(s), 0) / same.length;
+    }
+    if (!p) return null;                                   // one colour without a known price: better no figure than a wrong one
+    total += t.weight_g * p;
+  }
+  const e = (state.cfg && state.cfg.energy) || {};
+  if (f.print_time_s && e.kwh_price > 0 && e.watts > 0) total += (f.print_time_s / 3600) * (e.watts / 1000) * e.kwh_price;
+  return total;
+}
+// </cost-estimate>
+function fileMeta(f) {
+  const cost = estimateCost(f);
+  return [f.print_time_s ? fmtDur(f.print_time_s) : null, f.weight_g ? `${f.weight_g.toFixed(1)} g` : null, cost != null ? `~${money(cost)}` : null, f.multicolor ? "multicolor" : null].filter(Boolean).join(" · ");
+}
+// Spools can load after the files do, so refresh just the text (the thumbnails must not reload).
+function refreshFileCosts() { for (const r of state.fileRows || []) r.el.textContent = fileMeta(r.f); }
+
 async function loadFiles() {
   try { state.files = await api("api/files"); } catch (_) { return; }
   state.thumbFor = null; if (state.status) updateThumb(state.status.file);
   const list = $("files");
   list.replaceChildren();
+  state.fileRows = [];
   if (!state.files.length) { list.append(h("li", { class: "muted", text: "No files reported by the printer." })); return; }
   for (const f of state.files) {
     const img = h("img", { alt: "", loading: "lazy", src: "api/files/thumb?name=" + encodeURIComponent(f.name) });
     img.onerror = () => { img.style.visibility = "hidden"; };
-    const meta = [f.print_time_s ? fmtDur(f.print_time_s) : null, f.weight_g ? `${f.weight_g.toFixed(1)} g` : null, f.multicolor ? "multicolor" : null].filter(Boolean).join(" · ");
+    const metaEl = h("div", { class: "muted", text: fileMeta(f) });
+    state.fileRows.push({ f, el: metaEl });
     list.append(h("li", {}, img,
-      h("div", { class: "meta" }, h("div", { class: "name", text: f.name, title: f.name }), h("div", { class: "muted", text: meta })),
+      h("div", { class: "meta" }, h("div", { class: "name", text: f.name, title: f.name }), metaEl),
       h("button", { class: "btn file-start", text: "Print…", onclick: () => startPrintFlow(f) })));
   }
 }
@@ -671,6 +702,7 @@ async function loadSpools() {
     note.hidden = false;
   } else note.hidden = true;
   renderSpools(); if (state.status) renderSlots(state.status);
+  refreshFileCosts();
 }
 
 function buyLink(sp) {

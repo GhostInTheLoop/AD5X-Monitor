@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.3
+- **Estimated cost on each file** in the printer's file list ("10h 23m · 340.0 g · ~£6.80"). Each colour is priced from the
+  spool in the slot the file was sliced for, otherwise from your other spools of the same material; if any colour cannot be
+  priced, no figure is shown. Electricity is added when it is set up in the options.
+
 ## 0.10.2
 - The **Currency symbol** now defaults to `£` (it was `$`). If you already installed an earlier version, the option keeps the
   value you had: change it under **Configuration** if prices still show `$`.
