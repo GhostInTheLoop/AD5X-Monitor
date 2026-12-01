@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.0
+- **Home Assistant sensors and events.** The printer is published as sensors (status, progress, file, layer, nozzle and bed
+  temperature, elapsed and remaining time, estimated end, the four filament slots, online/printing/problem/spool-low flags)
+  and every print alert is also fired as an event (`ad5x_monitor_finished` ...), so dashboards and automations work with no
+  extra setup. One-way only: nothing can be controlled from Home Assistant. Turn off with the new option **Home Assistant
+  sensors and events**. The add-on now asks for Home Assistant API access.
+
 ## 0.8.6
 - The Job card now shows when the print **started** and when it is **estimated to end** (with the weekday or date when it is
   not today). The start is worked out from the elapsed time and kept for the whole job, so pausing does not move it.

@@ -18,6 +18,9 @@ The panel is served only through HA ingress (no network port is published), is v
 only, and the add-on accepts connections only from HA's ingress proxy. See
 [`ad5x_monitor/DOCS.md`](ad5x_monitor/DOCS.md).
 
+The add-on also publishes the printer to Home Assistant as sensors and fires events for print alerts, ready for dashboards
+and automations (see the **Documentation** tab).
+
 ### Optional: OrcaSlicer add-on (experimental)
 
 The same repository also offers an **OrcaSlicer** add-on that runs the slicer in your browser and saves sliced files where
