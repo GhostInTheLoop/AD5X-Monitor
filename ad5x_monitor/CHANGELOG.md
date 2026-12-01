@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.17.3
+- **The camera card says why it cannot show a picture** (no address, cannot connect, HTTP error, not a video stream, too slow)
+  instead of a broken image, has a **Try again** button and no longer retries every two seconds; the reason is logged once.
+- When the printer reports a camera but no address, the usual one (`http://<printer>:8080/?action=stream`) is tried.
+
 ## 0.17.2
 - **Electricity price is now entered in pence or cents**, the way it appears on a bill (`29.9` for 29.9p). It used to expect
   pounds (`0.299`) with a maximum of 10, so a normal value could not be saved. If you had already saved a value, check it.

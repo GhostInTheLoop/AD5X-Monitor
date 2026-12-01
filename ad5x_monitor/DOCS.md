@@ -155,6 +155,20 @@ has. It shares the one connection to the printer.
 - It cannot be shown inside a Home Assistant dashboard card (browsers are told not to allow that for a separate address); open
   it directly in a browser, or use a kiosk app.
 
+## If the camera does not show
+The **Camera** card appears when the printer says it has a camera. If the picture cannot be opened, the card now says why
+and has a **Try again** button (it does not keep retrying by itself). The same reason is written to the add-on log once, as
+`Camera: ...`. What the messages mean:
+- **The printer did not report a camera address**: the printer gave no address and says nothing about a camera. Check that the
+  camera is plugged in and switched on in the printer's settings.
+- **Could not connect to the camera**: nothing answered at the camera's address. The app uses the address the printer reports,
+  or the usual one, `http://<printer address>:8080/?action=stream`, when the printer has a camera but gives none. Check the
+  camera is on and that nothing else (a slicer or phone app) is holding it.
+- **The camera answered with HTTP 404** or **not with a video stream**: something answered at that address but it is not the
+  camera's video. Open the address in a browser on your computer to see what it is, and tell me.
+- **The camera did not answer in time**: it is slow or busy; try again.
+Only the printer's own address is ever contacted for the camera.
+
 ## A camera picture with each print
 If the printer has a camera, the app takes one picture from it when a print ends (finished, cancelled or failed) and shows it
 as a small thumbnail on that row of the **Print history**; click it to see it larger. It is best effort: no camera, a camera

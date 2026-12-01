@@ -21,6 +21,7 @@ from pydantic import BaseModel, Field
 
 from .events import ACTIVE
 from .export import prints_csv
+from .snapshot import camera_problem, probe_camera
 from .maintenance import MaintenanceError
 from .backend import IDLE_STATES, Backend, CommandError, make_backend, sniff_image_type
 from .config import Settings, is_loopback
@@ -435,6 +436,20 @@ def create_app(settings: Settings, backend: Backend | None = None, manage_backen
             data = await asyncio.shield(fut)
         return Response(data, media_type=sniff_image_type(data), headers={"Cache-Control": "private, max-age=300"})
 
+    camera_logged: list[str] = []                         # the last reason we logged, so that a problem is reported once, not every few seconds
+
+    def note_camera(reason: str) -> None:
+        if reason and (not camera_logged or camera_logged[-1] != reason):
+            log.warning("Camera: %s", reason)
+        camera_logged[:] = [reason]
+
+    @app.get("/api/camera/check")
+    async def camera_check():
+        """Can the live view open the camera? Says why not, in plain words (the picture itself just breaks)."""
+        ok, reason = await probe_camera(backend.camera_url)
+        note_camera(reason)
+        return {"ok": ok, "reason": reason}
+
     @app.get("/api/camera")
     async def camera():
         url = backend.camera_url
@@ -447,8 +462,10 @@ def create_app(settings: Settings, backend: Backend | None = None, manage_backen
         try:
             upstream = await session.get(url)
             ctype = upstream.headers.get("Content-Type", "")
-            if upstream.status != 200 or not ctype.startswith("multipart/x-mixed-replace"):
+            problem = camera_problem(upstream.status, ctype)
+            if problem:
                 upstream.release()
+                note_camera(problem)
                 raise HTTPException(502, "Camera unavailable")
         except HTTPException:
             await session.close()
@@ -457,6 +474,7 @@ def create_app(settings: Settings, backend: Backend | None = None, manage_backen
         except Exception as err:
             await session.close()
             camera_slots.release()
+            note_camera(f"The camera could not be opened ({err.__class__.__name__})")
             raise HTTPException(502, "Camera unavailable") from err
 
         async def stream():

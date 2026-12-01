@@ -16,6 +16,7 @@ log = logging.getLogger("ffdash.snapshot")
 MAX_FRAME = 1_500_000          # a frame larger than this is not kept
 MAX_READ = 3_000_000           # never read more than this from the stream
 TOTAL_SECONDS = 8.0
+PROBE_CONNECT_S, PROBE_READ_S = 4.0, 5.0     # how long the camera check waits to connect and for an answer
 _SOI, _EOI = b"\xff\xd8\xff", b"\xff\xd9"
 
 
@@ -30,6 +31,34 @@ def first_frame(buffer: bytes) -> bytes | None:
             return buffer[start:end + 2]
         start = buffer.find(_SOI, start + 1)                        # that start marker led nowhere: try the next one
     return None
+
+
+def camera_problem(status: int, content_type: str) -> str:
+    """Why a camera's answer cannot be used for the live view ("" when it can)."""
+    if status != 200:
+        return f"The camera answered with HTTP {status}"
+    if not content_type.lower().startswith("multipart/x-mixed-replace"):
+        shown = "".join(c for c in content_type if c.isprintable())[:40] or "nothing"
+        return f"The camera answered, but not with a video stream (it sent '{shown}')"
+    return ""
+
+
+async def probe_camera(url: str) -> tuple[bool, str]:
+    """Can the live view open this camera? Returns (ok, a plain-words reason when it cannot). Never raises."""
+    if not url:
+        return False, "The printer did not report a camera address"
+    try:
+        timeout = aiohttp.ClientTimeout(total=None, sock_connect=PROBE_CONNECT_S, sock_read=PROBE_READ_S)
+        async with aiohttp.ClientSession(timeout=timeout) as session:
+            async with session.get(url) as resp:
+                reason = camera_problem(resp.status, resp.headers.get("Content-Type", ""))
+                return (not reason), reason
+    except asyncio.TimeoutError:
+        return False, "The camera did not answer in time"
+    except (aiohttp.ClientConnectorError, ConnectionError):
+        return False, "Could not connect to the camera (is it switched on, and is its port reachable?)"
+    except (aiohttp.ClientError, OSError, ValueError) as err:
+        return False, f"The camera connection failed ({err.__class__.__name__})"
 
 
 async def capture_jpeg(url: str) -> bytes | None:
