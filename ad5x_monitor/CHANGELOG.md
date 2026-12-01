@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.17.0
+- **Read-only view for a wall display (optional, off by default).** A second copy of the panel on port 8788 with every control
+  switched off, protected by its own password (required, 8-128 characters), sharing the one printer connection. Choose a host
+  port for it under Network. Not for the internet; cannot be embedded in a Home Assistant card.
+
 ## 0.16.0
 - **A camera picture with each print.** When a print ends, one picture is taken from the printer's camera (if it has one) and
   shown as a thumbnail on its row in the Print history. Best effort and bounded (a few seconds, size-limited, must be a real

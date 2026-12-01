@@ -139,6 +139,22 @@ button. It is off by default because **no delete command is documented for this 
 - If it does not work on your printer, delete files on the printer's own screen. Please tell me what the log says: the lines
   `Delete attempt ...` show which command forms were tried and whether the file was still there afterwards.
 
+## Read-only view for a wall display
+The normal panel is only for Home Assistant administrators. To show the printer on a tablet or a wall display, or to let
+someone look without being able to touch anything, turn on **Read-only view for a wall display**:
+1. Set **Read-only view password** (8-128 characters) in the options. The view will not start without one.
+2. Turn the option on, save and restart the add-on.
+3. Under **Network** on the add-on's page, choose a host port for **8788/tcp** (for example 8788).
+4. Open `http://<your Home Assistant address>:8788` in the display's browser and log in. It stays logged in.
+
+It shows the same live status, files, history, spools and camera, with **every control switched off**: nothing can be paused,
+cancelled, heated, uploaded, started, deleted or edited, whatever is clicked, and this is checked for every action the panel
+has. It shares the one connection to the printer.
+- It is reachable by anything on your network that knows the password. **Do not forward it to the internet.**
+- It shows the printer's name, file names, print history, spool details and the camera picture to whoever logs in.
+- It cannot be shown inside a Home Assistant dashboard card (browsers are told not to allow that for a separate address); open
+  it directly in a browser, or use a kiosk app.
+
 ## A camera picture with each print
 If the printer has a camera, the app takes one picture from it when a print ends (finished, cancelled or failed) and shows it
 as a small thumbnail on that row of the **Print history**; click it to see it larger. It is best effort: no camera, a camera

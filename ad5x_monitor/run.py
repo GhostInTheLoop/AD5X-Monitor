@@ -33,6 +33,9 @@ def env_from_options(opts: dict) -> dict[str, str]:
         "FF_SLICER_URL": str(opts.get("slicer_url", "") or "").strip(),
         "FF_SLICER_DIR": str(opts.get("slicer_folder", "/share/orcaslicer") or "").strip(),
         "FF_WEBHOOK_URL": webhook_url(opts),
+        # A second, read-only copy of the panel on its own port (for a wall display); needs a password.
+        "FF_RO_PORT": "8788" if opts.get("readonly_view") else "0",
+        "FF_RO_PASSWORD": str(opts.get("readonly_view_password", "") or ""),
         "FF_EXPERIMENTAL_DELETE": "1" if opts.get("experimental_delete") else "0",
         "FF_CURRENCY": str(opts.get("currency", "£") or "").strip(),
         "FF_KWH_PRICE": str(opts.get("electricity_price", 0) or 0),

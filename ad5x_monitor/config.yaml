@@ -1,5 +1,5 @@
 name: AD5X Monitor
-version: "0.16.0"
+version: "0.17.0"
 slug: ad5x_monitor
 description: Monitor and manage a FlashForge AD5X from the Home Assistant sidebar
 url: https://github.com/GhostInTheLoop/AD5X-Monitor
@@ -12,6 +12,11 @@ init: false
 map:
   - type: share
     read_only: true
+# Optional read-only copy of the panel for a wall display; the port is only reachable if you map it under Network.
+ports:
+  8788/tcp: null
+ports_description:
+  8788/tcp: Read-only view (password required)
 startup: application
 boot: auto
 # Sidebar panel through Home Assistant ingress. No port is published to your network.
@@ -38,6 +43,8 @@ options:
   spool_low_g: 50
   ha_entities: true
   experimental_delete: false
+  readonly_view: false
+  readonly_view_password: ""
   currency: "£"
   electricity_price: 0
   printer_watts: 0
@@ -58,6 +65,8 @@ schema:
   spool_low_g: int(0,500)
   ha_entities: bool
   experimental_delete: bool
+  readonly_view: bool
+  readonly_view_password: password?
   currency: str?
   electricity_price: float(0,10)
   printer_watts: int(0,2000)
