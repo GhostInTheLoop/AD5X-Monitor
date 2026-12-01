@@ -144,7 +144,9 @@ class DataStore:
             with open(p, "a", encoding="utf-8") as fh:
                 fh.write(json.dumps(rec) + "\n")
             os.chmod(p, 0o600)
-            if sum(1 for _ in open(p, encoding="utf-8")) > self.max_prints + 100:  # trim occasionally, not on every write
+            with open(p, encoding="utf-8") as counted:
+                too_many = sum(1 for _ in counted) > self.max_prints + 100
+            if too_many:                                                            # trim occasionally, not on every write
                 self._atomic_write(p, "".join(json.dumps(r) + "\n" for r in self._read_prints()[-self.max_prints:]))
             self.health.ok()
         except OSError as err:
@@ -156,13 +158,14 @@ class DataStore:
             return list(self._mem)
         out: list[dict[str, Any]] = []
         try:
-            for line in open(p, encoding="utf-8"):
-                try:
-                    rec = json.loads(line)
-                except ValueError:
-                    continue  # a torn or corrupt line must not hide the rest
-                if isinstance(rec, dict):
-                    out.append(rec)
+            with open(p, encoding="utf-8") as fh:
+                for line in fh:
+                    try:
+                        rec = json.loads(line)
+                    except ValueError:
+                        continue  # a torn or corrupt line must not hide the rest
+                    if isinstance(rec, dict):
+                        out.append(rec)
         except OSError:
             pass
         return out

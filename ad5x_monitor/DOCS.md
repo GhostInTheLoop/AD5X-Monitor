@@ -330,6 +330,11 @@ maintainer. Without a configured data folder (running outside Home Assistant) th
   nozzle. Use *Read-only* if you want a view-only panel.
 - The serial number and check code are stored in the add-on options and are never sent to the browser.
 - Cancelling and starting a print need explicit confirmation, and temperatures are range-checked.
+- Every request that changes something needs a custom header and a matching origin, and is refused if it is larger than 4 MB
+  (only a file upload may be large). Every action is checked against read-only mode.
+- If you turn on the read-only view, it is protected by its own password, and someone who is not logged in learns nothing
+  about your setup. **It is plain HTTP**: the password and the login cookie cross your network unencrypted, so use it on a
+  network you trust and never forward it to the internet. Logging out ends that session on the server, not just in the browser.
 - The add-on process runs as an unprivileged user. On start-up the add-on hands its own data folder to that user, so it
   can save; if that is not possible it keeps running with more privileges rather than lose your data silently.
 

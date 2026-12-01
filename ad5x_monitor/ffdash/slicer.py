@@ -35,7 +35,8 @@ class SlicerFolder:
         """Newest first. Anything that is not a plain, readable, allowed file is simply not listed."""
         if not self.available():
             return []
-        assert self.path is not None
+        if self.path is None:
+            return []
         out: list[dict[str, object]] = []
         try:
             entries = list(os.scandir(self.path))
@@ -65,7 +66,8 @@ class SlicerFolder:
     async def chunks(self, name: str) -> AsyncIterator[bytes]:
         """Stream a listed file. It is opened without following links and re-checked on the open handle."""
         self.size_of(name)                                           # must be exactly a name the folder offers
-        assert self.path is not None
+        if self.path is None:
+            raise UploadError("The slicer folder is not set up", 404)
         try:
             fd = os.open(self.path / name, os.O_RDONLY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0))
         except OSError as err:

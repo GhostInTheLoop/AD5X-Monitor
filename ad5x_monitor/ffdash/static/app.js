@@ -934,8 +934,8 @@ async function loadHistory() {
   const list = $("history"); list.replaceChildren();
   for (const r of data.items) {
     list.append(h("li", {},
-      r.snapshot ? h("a", { href: `api/prints/snapshot/${r.ended}`, target: "_blank", rel: "noopener noreferrer", title: "How it looked when the print ended" },
-        h("img", { class: "snap", alt: "Camera picture from the end of this print", loading: "lazy", src: `api/prints/snapshot/${r.ended}` })) : null,
+      r.snapshot ? h("a", { href: `api/prints/snapshot/${Number(r.ended) || 0}`, target: "_blank", rel: "noopener noreferrer", title: "How it looked when the print ended" },
+        h("img", { class: "snap", alt: "Camera picture from the end of this print", loading: "lazy", src: `api/prints/snapshot/${Number(r.ended) || 0}` })) : null,
       h("span", { class: "when", text: new Date(r.ended * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) }),
       h("div", { class: "meta" }, h("div", { class: "name", text: r.file || "(unknown file)", title: r.file }),
         r.error_code ? h("div", { class: "muted", text: `error ${r.error_code}` }) : null),
@@ -961,6 +961,7 @@ function refreshSoon() { setTimeout(() => { refreshStatus(); refreshHistory(); }
 function stop() { state.timers.forEach(clearInterval); state.timers = []; $("cam").removeAttribute("src"); }
 async function start() {
   stop();
+  state.cfg = await api("api/config");                     // the full settings, now that we are logged in (before that only the login screen's needs are sent)
   $("app").hidden = false;
   document.body.classList.toggle("readonly", state.cfg.read_only);
   $("logout").hidden = !state.cfg.auth_required;
@@ -1000,8 +1001,8 @@ $("files-refresh").addEventListener("click", loadFiles);
 // ------------------------------------------------------------ boot
 (async () => {
   try {
-    state.cfg = await api("api/config");
-    if (state.cfg.auth_required && !state.cfg.authenticated) showLogin();
+    const first = await api("api/config");
+    if (first.auth_required && !first.authenticated) showLogin();
     else await start();
   } catch (e) {
     $("banner").hidden = false; $("banner").textContent = "Cannot reach the dashboard server: " + e.message;

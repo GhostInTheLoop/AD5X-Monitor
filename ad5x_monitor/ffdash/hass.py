@@ -55,7 +55,8 @@ def entities(st: dict[str, Any], spools: Any = None, low_g: float = 0.0, mainten
             return "unknown"
 
     def put(eid: str, value: str, name: str, **attrs: Any) -> None:
-        assert _ENTITY_ID.match(eid), eid
+        if not _ENTITY_ID.match(eid):
+            raise ValueError(f"not a valid entity id: {eid}")
         out[eid] = (value, {"friendly_name": f"AD5X {name}", **{k: v for k, v in attrs.items() if v is not None}})
 
     put("sensor.ad5x_status", state, "Status", icon="mdi:printer-3d", file=st.get("file") or "", model=st.get("model") or "",

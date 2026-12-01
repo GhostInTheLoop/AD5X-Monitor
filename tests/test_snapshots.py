@@ -251,4 +251,4 @@ def test_the_picture_is_served_as_a_jpeg_and_only_for_real_prints():
 
 def test_the_history_row_shows_the_picture():
     js = (ROOT / "ad5x_monitor/ffdash/static/app.js").read_text(encoding="utf-8")
-    assert "r.snapshot ? h(" in js and "api/prints/snapshot/${r.ended}" in js and 'rel: "noopener noreferrer"' in js and 'target: "_blank"' in js
+    assert "r.snapshot ? h(" in js and "api/prints/snapshot/${Number(r.ended) || 0}" in js and 'rel: "noopener noreferrer"' in js and 'target: "_blank"' in js

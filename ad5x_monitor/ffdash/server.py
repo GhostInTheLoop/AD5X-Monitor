@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import hmac
+import secrets
 import json
 import logging
 import re
@@ -36,6 +37,7 @@ DRAWING_WAIT_S = 5.0    # how long a send waits for the drawing before finishing
 audit = logging.getLogger("ffdash.audit")
 STATIC = Path(__file__).parent / "static"
 COOKIE = "ffdash_session"
+MAX_BODY = 4 * 1024 * 1024    # the largest request body accepted for anything but a file upload
 # Common starting temperatures (nozzle, bed). Always clamped to the configured maximums.
 PRESETS = {"PLA": (210, 60), "PETG": (240, 80), "ABS": (250, 100), "TPU": (225, 50)}
 CSP = (
@@ -52,17 +54,25 @@ def _sign(secret: str, payload: str) -> str:
 
 
 def make_token(settings: Settings, now: float | None = None) -> str:
-    exp = str(int((now or time.time()) + settings.session_ttl))
-    return f"{exp}.{_sign(settings.session_secret, exp)}"
+    """expiry.nonce.signature: the nonce makes every session distinct, so that one can be revoked by logging out."""
+    body = f"{int((now or time.time()) + settings.session_ttl)}.{secrets.token_hex(8)}"
+    return f"{body}.{_sign(settings.session_secret, body)}"
 
 
-def valid_token(settings: Settings, token: str | None, now: float | None = None) -> bool:
-    if not token or "." not in token:
-        return False
-    exp, sig = token.split(".", 1)
-    if not exp.isdigit() or not hmac.compare_digest(sig, _sign(settings.session_secret, exp)):
-        return False
-    return int(exp) > (now or time.time())
+def token_parts(settings: Settings, token: str | None, now: float | None = None) -> tuple[int, str] | None:
+    """(expiry, nonce) of a genuine, unexpired token; None for anything else."""
+    parts = (token or "").split(".")
+    if len(parts) != 3 or len(token or "") > 200:
+        return None
+    exp, nonce, sig = parts
+    if not exp.isdigit() or not re.fullmatch(r"[0-9a-f]{16}", nonce) or not hmac.compare_digest(sig, _sign(settings.session_secret, f"{exp}.{nonce}")):
+        return None
+    return (int(exp), nonce) if int(exp) > (now or time.time()) else None
+
+
+def valid_token(settings: Settings, token: str | None, now: float | None = None, revoked: Any = ()) -> bool:
+    parts = token_parts(settings, token, now)
+    return parts is not None and parts[1] not in revoked
 
 
 class LoginLimiter:
@@ -78,8 +88,15 @@ class LoginLimiter:
         self.fails[key] = recent
         return len(recent) >= self.limit
 
+    MAX_KEYS = 1024
+
     def record_failure(self, key: str) -> None:
-        self.fails.setdefault(key, []).append(time.time())
+        now = time.time()
+        self.fails.setdefault(key, []).append(now)
+        if len(self.fails) > self.MAX_KEYS:                       # many addresses failing: forget the old ones, never grow without bound
+            self.fails = {k: v for k, v in self.fails.items() if v and now - v[-1] < self.window}
+            while len(self.fails) > self.MAX_KEYS:
+                self.fails.pop(next(iter(self.fails)))
 
 
 # ------------------------------------------------------------------ request models
@@ -163,6 +180,10 @@ class PrintBody(BaseModel):
 def create_app(settings: Settings, backend: Backend | None = None, manage_backend: bool = True) -> FastAPI:
     backend = backend or make_backend(settings)
     limiter = LoginLimiter()
+    revoked: dict[str, int] = {}                     # session nonces that were logged out, until they would have expired
+
+    def session_ok(request: Request) -> bool:
+        return valid_token(settings, request.cookies.get(COOKIE), revoked=revoked)
     camera_slots = asyncio.Semaphore(3)
     store = UploadStore(settings.max_upload_mb * 1024 * 1024)
     slicer = SlicerFolder(settings.slicer_dir, settings.max_upload_mb * 1024 * 1024)
@@ -212,6 +233,13 @@ def create_app(settings: Settings, backend: Backend | None = None, manage_backen
         if host_checked and hostname(request.headers.get("host", "")) not in allowed_hosts:
             return JSONResponse({"detail": "Unexpected Host header"}, status_code=400)
         if path.startswith("/api/"):
+            if request.method in ("POST", "PUT", "PATCH", "DELETE") and not (request.method == "PUT" and path == "/api/uploads"):
+                # Only a file upload may be large. Anything else is capped before it is read, so that one request cannot fill the memory.
+                length = request.headers.get("content-length")
+                if "chunked" in request.headers.get("transfer-encoding", "").lower():
+                    return JSONResponse({"detail": "Content-Length required"}, status_code=411)
+                if length is not None and (not length.isdigit() or int(length) > MAX_BODY):
+                    return JSONResponse({"detail": "Request body too large"}, status_code=413)
             if request.method not in ("GET", "HEAD"):
                 # Custom header forces a CORS preflight, which we never grant; Origin must also match.
                 origin = request.headers.get("origin")
@@ -224,7 +252,7 @@ def create_app(settings: Settings, backend: Backend | None = None, manage_backen
             if (
                 settings.auth_required
                 and path not in ("/api/login", "/api/config")
-                and not valid_token(settings, request.cookies.get(COOKIE))
+                and not session_ok(request)
             ):
                 return JSONResponse({"detail": "Login required"}, status_code=401)
         response = await call_next(request)
@@ -254,9 +282,11 @@ def create_app(settings: Settings, backend: Backend | None = None, manage_backen
     # ---- session
     @app.get("/api/config")
     async def config(request: Request):
+        if settings.auth_required and not session_ok(request):         # before logging in, only what the login screen needs
+            return {"auth_required": True, "authenticated": False}
         return {
             "auth_required": settings.auth_required,
-            "authenticated": (not settings.auth_required) or valid_token(settings, request.cookies.get(COOKIE)),
+            "authenticated": True,
             "read_only": settings.read_only,
             "storage": backend.health.snapshot(),
             "slicer_url": settings.slicer_url,
@@ -285,7 +315,15 @@ def create_app(settings: Settings, backend: Backend | None = None, manage_backen
         return {"ok": True}
 
     @app.post("/api/logout")
-    async def logout(response: Response):
+    async def logout(request: Request, response: Response):
+        parts = token_parts(settings, request.cookies.get(COOKIE))
+        if parts is not None:                                           # the cookie is deleted here, and the session itself ends too
+            now = time.time()
+            for nonce in [n for n, e in revoked.items() if e <= now]:
+                del revoked[nonce]
+            revoked[parts[1]] = parts[0]
+            while len(revoked) > 4096:
+                revoked.pop(next(iter(revoked)))
         response.delete_cookie(COOKIE, path="/")
         return {"ok": True}
 
