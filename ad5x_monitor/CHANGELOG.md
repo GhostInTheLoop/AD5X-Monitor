@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.14.0
+- **Maintenance reminders.** A Maintenance card lists jobs (extruder, nozzle, rails, belts) with how many print hours may pass
+  between them. The app counts the time of every print that ends; a job turns due soon, then due; you mark it done. One alert
+  (`maintenance_due`) when a job becomes due, plus the Home Assistant sensors `sensor.ad5x_print_hours` and
+  `binary_sensor.ad5x_maintenance_due`. Jobs, intervals and the hour total are editable and saved in the data folder.
+
 ## 0.13.0
 - **Estimated cost on the Job card.** While a print runs, a small line under Progress shows `Est. cost ~£2.89`, worked out from
   your spool prices (plus electricity if set up). It uses the slots you chose when you started the print from the panel, and
