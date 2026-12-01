@@ -44,6 +44,12 @@ configuration:
   experimental_delete:
     name: Delete files from the printer (experimental)
     description: Adds a Delete button to the printer's file list. No delete command is documented for this printer, so the app tries one and then checks the printer's own file list; it only says "deleted" if the file is really gone. Only works while the printer is idle.
+  readonly_view:
+    name: Read-only view for a wall display
+    description: Serves a second copy of the panel with every control switched off on port 8788. You must also choose a host port for it under Network, and set a password below. It is reachable from your network, so do not forward it to the internet.
+  readonly_view_password:
+    name: Read-only view password
+    description: Required when the read-only view is on (8-128 characters). A kiosk browser logs in once and stays logged in.
   read_only:
     name: Read-only
     description: Turn off every control (pause, cancel, temperatures, start print) and only monitor.
@@ -56,3 +62,5 @@ configuration:
   max_bed:
     name: Maximum bed target (°C)
     description: Upper limit the panel will accept. Check it against your printer's rating.
+network:
+  8788/tcp: Read-only view (password required)

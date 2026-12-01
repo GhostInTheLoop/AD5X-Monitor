@@ -160,7 +160,7 @@ class PrintBody(BaseModel):
 # ------------------------------------------------------------------ app factory
 
 
-def create_app(settings: Settings, backend: Backend | None = None) -> FastAPI:
+def create_app(settings: Settings, backend: Backend | None = None, manage_backend: bool = True) -> FastAPI:
     backend = backend or make_backend(settings)
     limiter = LoginLimiter()
     camera_slots = asyncio.Semaphore(3)
@@ -172,13 +172,15 @@ def create_app(settings: Settings, backend: Backend | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
-        await backend.start()
+        if manage_backend:                              # a second app sharing this backend (the read-only view) must not start or stop it
+            await backend.start()
         try:
             yield
         finally:
             for t in list(drawing_tasks):
                 t.cancel()
-            await backend.stop()
+            if manage_backend:
+                await backend.stop()
             store.close()
 
     app = FastAPI(title="FlashForge Dashboard", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)

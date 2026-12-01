@@ -64,6 +64,8 @@ class Settings:
     currency: str = "£"                  # shown in front of costs
     kwh_price: float = 0.0               # price of one kWh; with printer_watts it gives the electricity cost of a print
     experimental_delete: bool = False    # show a Delete button in the file list (the printer may not support it)
+    ro_port: int = 0                     # a second, read-only copy of the panel on this port (0 = off); needs ro_password
+    ro_password: str = field(default="", repr=False)
     printer_watts: int = 0               # the printer's average power draw while printing (0 = do not count electricity)
     cooled_below: int = 40        # "bed cooled" alert: bed temperature (C) the bed must drop below after a print
     stall_minutes: int = 20       # "stalled" alert: minutes without progress while printing
@@ -105,6 +107,8 @@ class Settings:
             ha_api=e.get("FF_HA_API", "http://supervisor/core/api").strip(),
             currency=e.get("FF_CURRENCY", "£").strip(),
             experimental_delete=_flag(e.get("FF_EXPERIMENTAL_DELETE")),
+            ro_port=int(float(e.get("FF_RO_PORT", "0") or 0)),
+            ro_password=e.get("FF_RO_PASSWORD", ""),
             kwh_price=max(0.0, min(10.0, float(e.get("FF_KWH_PRICE", "0") or 0))),
             printer_watts=max(0, min(2000, int(float(e.get("FF_PRINTER_WATTS", "0") or 0)))),
             data_dir=e.get("FF_DATA_DIR", "").strip(),
@@ -134,6 +138,11 @@ class Settings:
             u = urlparse(self.slicer_url)
             if u.scheme not in ("http", "https") or not u.hostname or u.username or u.password or " " in self.slicer_url or len(self.slicer_url) > 300:
                 raise ConfigError("The slicer address must be an http:// or https:// link without a user name or password")
+        if self.ro_port:
+            if not 1024 <= self.ro_port <= 65535 or self.ro_port == self.port:
+                raise ConfigError("The read-only view port must be between 1024 and 65535 and different from the main port")
+            if not 8 <= len(self.ro_password) <= 128 or any(ord(c) < 32 for c in self.ro_password):
+                raise ConfigError("The read-only view needs a password of 8-128 characters (it is reachable from your network)")
         if len(self.currency) > 4 or any(ord(c) < 32 or c in "<>&\"'" for c in self.currency):
             raise ConfigError("The currency symbol must be 0-4 plain characters such as $, £ or EUR")
         if self.ha_token:
