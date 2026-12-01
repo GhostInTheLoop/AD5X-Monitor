@@ -131,11 +131,11 @@ def test_a_big_body_is_refused_before_it_is_read_except_for_file_uploads():
         assert c.post("/api/maintenance/tasks", json={"name": "ok", "every_h": 10}, headers=H).status_code == 200      # normal requests are fine
         assert c.get("/api/maintenance").status_code == 200
 
-        def chunks():
+        def chunks():                                                                           # what Home Assistant's ingress sends: no declared length
             yield b'{"name": "x",'
             yield b'"every_h": 5}'
-        r = c.post("/api/maintenance/tasks", content=chunks(), headers=ct)                       # a body of unknown length cannot be capped in advance
-        assert r.status_code == 411
+        r = c.post("/api/maintenance/tasks", content=chunks(), headers=ct)
+        assert r.status_code == 200 and r.json()["name"] == "x"                                  # a small body of unknown length is accepted
         up = c.put("/api/uploads", params={"name": "big.gcode"}, content=b"G1 X1\n" * 900_000, headers=H)   # ~5.4 MB: an upload may be large
         assert up.status_code == 200
 
