@@ -234,3 +234,34 @@ def test_a_discard_before_sending_still_cancels_the_drawing(monkeypatch):
         info = c.put("/api/uploads", params={"name": "a.gcode"}, content=cube(layers=2).encode(), headers=H).json()
         assert c.delete(f"/api/uploads/{info['id']}", headers=H).status_code == 200
         assert c.post(f"/api/uploads/{info['id']}/send", json={"start": True, "confirm": True, "mapping": {"0": 1}}, headers=H).status_code == 404
+
+
+def test_the_drawing_can_be_attached_to_the_job_that_is_already_printing():
+    c, b, _ = client()
+    with c:
+        info = c.put("/api/uploads", params={"name": "two.3mf"}, content=make_3mf(), headers=H).json()
+        attach = lambda **kw: c.post(f"/api/uploads/{info['id']}/attach-drawing", json=kw.pop("json", {"mapping": {"0": 1}}), headers=kw.pop("headers", H))
+        b.state, b.file = "ready", "two.3mf"
+        assert attach().status_code == 409                                  # nothing is printing
+        b.state, b.file = "printing", "other.3mf"
+        assert attach().status_code == 409                                  # a different file is printing
+        b.file = "two.3mf"
+        assert attach(headers={}).status_code == 403                        # CSRF header required
+        assert attach(json={"mapping": {"9": 1}}).status_code == 422
+        assert attach(json={"mapping": {"0": 9}}).status_code == 422
+        assert c.get("/api/status").json()["has_model"] is False
+        r = attach()
+        assert r.status_code == 200 and r.json() == {"ok": True, "ready": True}
+        assert c.get("/api/status").json()["has_model"] is True            # the Job card can now offer the 3D view
+        assert wait_for_model(c, "two.3mf").status_code == 200
+        assert b.calls == [] or all(call[0] != "upload" for call in b.calls)   # nothing was sent to the printer
+        assert c.post(f"/api/uploads/{info['id']}/attach-drawing", json={"mapping": {}}, headers=H).status_code == 404   # the upload was released
+    s = Settings(mock=True, poll_seconds=60, data_dir="", read_only=True)
+    ro = TestClient(create_app(s, MockBackend(s)), base_url="http://localhost")
+    with ro:
+        assert ro.post("/api/uploads/zzzzzzzzzz/attach-drawing", json={}, headers=H).status_code == 403     # read-only mode
+
+
+def test_the_dialog_offers_the_running_file_a_3d_view_instead_of_sending():
+    js = (Path(__file__).parent.parent / "ad5x_monitor/ffdash/static/app.js").read_text()
+    assert "attach-drawing" in js and "forRunning" in js and "Nothing will be sent" in js

@@ -126,6 +126,10 @@ class SendBody(BaseModel):
     mapping: dict[int, int] = Field(default_factory=dict)  # tool index -> material station slot (1-4)
 
 
+class DrawingBody(BaseModel):
+    mapping: dict[int, int] = Field(default_factory=dict)  # tool index -> material station slot (1-4), used to colour the drawing
+
+
 class PrintBody(BaseModel):
     file: str = Field(min_length=1, max_length=255)
     leveling: bool = True
@@ -579,12 +583,31 @@ def create_app(settings: Settings, backend: Backend | None = None) -> FastAPI:
         except HTTPException:
             backend.spools.plan = None
             raise
-        task = asyncio.ensure_future(keep_model_preview(item, body.mapping))
+        await finish_drawing(item, body.mapping)
+        store.release(uid)
+        return result
+
+    async def finish_drawing(item, mapping: dict[int, int]) -> None:
+        task = asyncio.ensure_future(keep_model_preview(item, mapping))
         drawing_tasks.add(task)
         task.add_done_callback(drawing_tasks.discard)
         await asyncio.wait({task}, timeout=DRAWING_WAIT_S)    # normally instant; a huge file finishes in the background
+
+    @app.post("/api/uploads/{uid}/attach-drawing")
+    async def attach_drawing(uid: str, body: DrawingBody, request: Request):
+        """Save the 3D drawing of an uploaded file for the print that is already running (nothing is sent to the printer)."""
+        need_control(request, "attach-drawing")
+        item = store.get(uid)
+        if item is None:
+            raise HTTPException(404, "Upload expired or unknown")
+        st = backend.status()
+        if st.get("state") in IDLE_STATES or not st.get("file") or st.get("file") != item.name:
+            raise HTTPException(409, "This is not the file being printed")
+        if any(not 0 <= t <= 3 or not 1 <= sl <= 4 for t, sl in body.mapping.items()):
+            raise HTTPException(422, "Invalid tool/slot mapping")
+        await finish_drawing(item, body.mapping)
         store.release(uid)
-        return result
+        return {"ok": True, "ready": backend.has_preview(item.name)}
 
     @app.delete("/api/uploads/{uid}")
     async def drop_upload(uid: str, request: Request):
