@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.4
+- **Fewer blank pictures in the Files list.** Each picture used to make the app read the printer's whole file list again, so a
+  page of ten files sent about thirty requests at once, and a busy printer refused some of them. Now the list the app already
+  has is reused, pictures are remembered for ten minutes, at most two are fetched at a time, and a refused one is tried again
+  once after a few seconds.
+
 ## 0.10.3
 - **Estimated cost on each file** in the printer's file list ("10h 23m · 340.0 g · ~£6.80"). Each colour is priced from the
   spool in the slot the file was sliced for, otherwise from your other spools of the same material; if any colour cannot be

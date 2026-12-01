@@ -27,6 +27,9 @@ from .toolpath import pack
 from .uploads import UploadError, UploadStore
 
 log = logging.getLogger("ffdash")
+THUMB_TTL_S = 600.0     # a file list picture is remembered this long, so the printer is not asked again and again
+THUMB_KEPT = 64
+THUMB_PARALLEL = 2      # the printer's small web server copes badly with many requests at once
 DRAWING_WAIT_S = 5.0    # how long a send waits for the drawing before finishing it in the background
 audit = logging.getLogger("ffdash.audit")
 STATIC = Path(__file__).parent / "static"
@@ -283,16 +286,40 @@ def create_app(settings: Settings, backend: Backend | None = None) -> FastAPI:
     async def files():
         return await backend.files()
 
+    thumb_cache: dict[str, tuple[float, bytes]] = {}
+    thumb_pending: dict[str, asyncio.Future] = {}
+    thumb_gate = asyncio.Semaphore(THUMB_PARALLEL)
+
+    async def fetch_picture(name: str) -> bytes:
+        async with thumb_gate:                                       # a few at a time: ten pictures must not hit the printer at once
+            try:
+                data = await backend.thumbnail(name)
+            except Exception as err:
+                log.info("Could not fetch the picture for a file: %s", err.__class__.__name__)
+                raise HTTPException(503, "The printer did not provide the picture") from err
+        if not data or sniff_image_type(data) == "application/octet-stream":
+            raise HTTPException(404, "No thumbnail")
+        thumb_cache[name] = (time.monotonic(), data)
+        while len(thumb_cache) > THUMB_KEPT:
+            thumb_cache.pop(next(iter(thumb_cache)))
+        return data
+
     @app.get("/api/files/thumb")
     async def thumb(name: str):
-        # Only names the printer itself listed are ever forwarded to it.
-        if name not in {f["name"] for f in await backend.files()}:
+        # Only names the printer itself listed are ever forwarded to it. The list the page already has is used; the printer
+        # is asked for a fresh list only when the name is not in it (a file that was just added).
+        if name not in {f["name"] for f in backend.known_files()} and name not in {f["name"] for f in await backend.files()}:
             raise HTTPException(404, "Unknown file")
-        data = await backend.thumbnail(name)
-        kind = sniff_image_type(data or b"")
-        if not data or kind == "application/octet-stream":
-            raise HTTPException(404, "No thumbnail")
-        return Response(data, media_type=kind, headers={"Cache-Control": "private, max-age=300"})
+        hit = thumb_cache.get(name)
+        if hit is not None and time.monotonic() - hit[0] < THUMB_TTL_S:
+            data = hit[1]
+        else:
+            fut = thumb_pending.get(name)
+            if fut is None:                                          # requests for the same picture share one fetch
+                fut = thumb_pending[name] = asyncio.ensure_future(fetch_picture(name))
+                fut.add_done_callback(lambda f, n=name: (thumb_pending.pop(n, None), f.cancelled() or f.exception()))
+            data = await asyncio.shield(fut)
+        return Response(data, media_type=sniff_image_type(data), headers={"Cache-Control": "private, max-age=300"})
 
     @app.get("/api/camera")
     async def camera():
