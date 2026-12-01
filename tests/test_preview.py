@@ -184,3 +184,53 @@ def test_sending_logs_whether_a_drawing_was_saved(caplog):
 def test_the_hint_explains_a_layer_count_mismatch():
     js = (Path(__file__).parent.parent / "ad5x_monitor/ffdash/static/app.js").read_text()
     assert "the printer reports" in js and "so it is not shown" in js
+
+
+def test_a_slow_drawing_is_still_saved_after_the_send_returns(monkeypatch, tmp_path):
+    import ffdash.server as server_mod
+    import ffdash.uploads as uploads_mod
+
+    real = uploads_mod.build_preview
+
+    def slow(path, colors):
+        time.sleep(0.8)                                   # stands for a huge file on a slow host
+        return real(path, colors)
+
+    monkeypatch.setattr(uploads_mod, "build_preview", slow)
+    monkeypatch.setattr(server_mod, "DRAWING_WAIT_S", 0.05)
+    import tempfile
+    (tmp_path / "t").mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "t"))      # keep this test's temporary files apart from any other
+    (tmp_path / "data").mkdir()
+    c, b, _ = client(tmp_path / "data")
+    with c:
+        info = c.put("/api/uploads", params={"name": "big.gcode"}, content=cube(layers=3).encode(), headers=H).json()
+        t0 = time.time()
+        assert c.post(f"/api/uploads/{info['id']}/send", json={"start": True, "confirm": True, "mapping": {"0": 1}}, headers=H).status_code == 200
+        assert time.time() - t0 < 0.6                                                   # the send did not wait for it
+        assert c.get("/api/model", params={"file": "big.gcode"}).status_code == 404     # not ready yet...
+        r = wait_for_model(c, "big.gcode", tries=100)
+        assert r.status_code == 200                                                     # ...but saved once it finishes, files were kept for it
+        for _ in range(100):                                                            # and the temporary copy is then removed
+            leftovers = [p for p in (tmp_path / "t").glob("ffdash-upload-*/*") if p.is_dir()]
+            if not leftovers:
+                break
+            time.sleep(0.05)
+        assert not leftovers
+
+
+def test_a_discard_before_sending_still_cancels_the_drawing(monkeypatch):
+    import ffdash.uploads as uploads_mod
+    started = []
+
+    def slow(path, colors):
+        started.append(1)
+        time.sleep(0.3)
+        return None
+
+    monkeypatch.setattr(uploads_mod, "build_preview", slow)
+    c, b, _ = client()
+    with c:
+        info = c.put("/api/uploads", params={"name": "a.gcode"}, content=cube(layers=2).encode(), headers=H).json()
+        assert c.delete(f"/api/uploads/{info['id']}", headers=H).status_code == 200
+        assert c.post(f"/api/uploads/{info['id']}/send", json={"start": True, "confirm": True, "mapping": {"0": 1}}, headers=H).status_code == 404

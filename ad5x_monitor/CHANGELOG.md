@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.3
+- **Fixed: no 3D view for big prints.** Building the drawing of a large file takes longer than the 25 seconds Send used to
+  wait, and the drawing was then silently dropped. Send now returns at once, the drawing is finished in the background and
+  saved when ready, and the time allowed went from 60 s to 240 s. The log says how long it took.
+
 ## 0.8.2
 - You can now upload (or pick a slicer file) and review it while a print is running; sending still waits until the printer is
   idle, and the review dialog says so.
