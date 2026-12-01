@@ -137,6 +137,12 @@ button. It is off by default because **no delete command is documented for this 
 - If it does not work on your printer, delete files on the printer's own screen. Please tell me what the log says: the lines
   `Delete attempt ...` show which command forms were tried and whether the file was still there afterwards.
 
+## Printing a file again
+Every row in **Print history** has a **Print again** button. It opens the normal Start print dialog for that file with the
+filament slots you used last time already selected (as long as those slots still hold filament), so you only confirm. The
+slots are remembered for prints started from this panel; for others the file's own slots are offered. The file must still be
+on the printer: otherwise upload it again from the Files card.
+
 ## Preheat and cool down
 The **Preheat** buttons set the nozzle and bed for a material in one click: PLA 210/60, PETG 240/80, ABS 250/100,
 TPU 225/50 (°C, nozzle/bed). They are capped by the **Maximum nozzle/bed** options and work only while the printer
