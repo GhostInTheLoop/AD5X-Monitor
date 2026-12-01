@@ -3,6 +3,7 @@ import io
 import json
 import time
 import zipfile
+from pathlib import Path
 
 from fastapi.testclient import TestClient
 
@@ -169,3 +170,17 @@ def test_the_hidden_attribute_always_wins_over_display_rules():
 
     css = (Path(__file__).parent.parent / "ad5x_monitor/ffdash/static/style.css").read_text()
     assert "[hidden] { display: none !important; }" in css
+
+
+def test_sending_logs_whether_a_drawing_was_saved(caplog):
+    import logging
+    c, b, _ = client()
+    with caplog.at_level(logging.INFO, logger="ffdash"), c:
+        info = c.put("/api/uploads", params={"name": "two.3mf"}, content=make_3mf(), headers=H).json()
+        assert c.post(f"/api/uploads/{info['id']}/send", json={"start": True, "confirm": True, "mapping": {"0": 1, "1": 2}}, headers=H).status_code == 200
+    assert any("Saved the 3D drawing for 'two.3mf'" in r.getMessage() for r in caplog.records)
+
+
+def test_the_hint_explains_a_layer_count_mismatch():
+    js = (Path(__file__).parent.parent / "ad5x_monitor/ffdash/static/app.js").read_text()
+    assert "the printer reports" in js and "so it is not shown" in js

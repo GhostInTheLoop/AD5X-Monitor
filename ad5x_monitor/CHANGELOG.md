@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.1
+- The log now says whether a 3D drawing was saved for a sent file (or why not), and the Job card says when a drawing exists
+  but is not shown because its layer count differs from the printer's, instead of always blaming "not sent with Upload".
+
 ## 0.8.0
 - **From your slicer:** sliced files saved into a shared folder (default `/share/orcaslicer`, mounted read-only) are
   listed in the Files card; **Send…** runs them through the usual review dialog (preview, slot mapping, spool check).

@@ -535,9 +535,11 @@ def create_app(settings: Settings, backend: Backend | None = None) -> FastAPI:
             return
         try:
             data = await asyncio.wait_for(asyncio.shield(item.preview_task), 25)
-        except Exception:  # timed out or failed: simply no drawing
+        except Exception as err:  # timed out or failed: simply no drawing
+            log.info("No 3D drawing saved for %r: %s", item.name, "took too long" if isinstance(err, asyncio.TimeoutError) else err.__class__.__name__)
             return
         if not data:
+            log.info("No 3D drawing saved for %r: the file's toolpath could not be drawn", item.name)
             return
         slots = {s["id"]: s for s in (backend.status().get("station") or {}).get("slots", [])}
         for tool, slot in mapping.items():                          # draw in the colour of the filament actually loaded
@@ -545,6 +547,7 @@ def create_app(settings: Settings, backend: Backend | None = None) -> FastAPI:
             if str(tool) in data["tools"] and re.fullmatch(r"#[0-9A-Fa-f]{6}", color):
                 data["tools"][str(tool)] = color.upper()
         backend.save_preview(item.name, pack(data))
+        log.info("Saved the 3D drawing for %r (%s layers)", item.name, data.get("layer_count"))
 
     @app.get("/api/model")
     async def model(file: str = Query(max_length=300)):
