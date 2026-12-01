@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.1
+- The start and estimated end times are now small lines under **Elapsed** and **Remaining** ("Started 10:24",
+  "Ends about 21:10") instead of two extra columns.
+
 ## 0.10.0
 - **Cost per print.** Spools have a **Price paid**; each print is charged for the filament it used, fixed when the print
   ends. Shown on history rows, in the history summary, in the Send dialog and in the usage list. Optional electricity cost

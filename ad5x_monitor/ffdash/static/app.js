@@ -164,8 +164,8 @@ function render(st) {
   $("s-remaining").textContent = st.remaining_s != null ? fmtDur(st.remaining_s) : "–";
   const jt = jobTimes(st, active, state.jobStart);
   state.jobStart = jt.keep;
-  $("s-start").textContent = fmtClock(jt.start);
-  $("s-end").textContent = fmtClock(jt.end);
+  $("s-start").textContent = jt.start != null ? `Started ${fmtClock(jt.start)}` : "";
+  $("s-end").textContent = jt.end != null ? `Ends about ${fmtClock(jt.end)}` : "";
   $("b-pause").disabled = st.state !== "printing";
   $("b-resume").disabled = st.state !== "paused";
   $("b-cancel").disabled = !active;
