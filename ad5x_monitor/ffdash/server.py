@@ -19,6 +19,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from .events import ACTIVE
+from .export import prints_csv
 from .maintenance import MaintenanceError
 from .backend import IDLE_STATES, Backend, CommandError, make_backend, sniff_image_type
 from .config import Settings, is_loopback
@@ -497,6 +498,15 @@ def create_app(settings: Settings, backend: Backend | None = None) -> FastAPI:
     @app.get("/api/prints")
     async def prints(limit: int = Query(50, ge=1, le=500)):
         return backend.prints(limit)
+
+    @app.get("/api/prints/summary")
+    async def prints_summary():
+        return backend.prints_summary()
+
+    @app.get("/api/prints/export.csv")
+    async def prints_export():
+        return Response(prints_csv(backend.all_prints()), media_type="text/csv; charset=utf-8",
+                        headers={"Content-Disposition": 'attachment; filename="ad5x-prints.csv"', "Cache-Control": "no-store"})
 
     @app.delete("/api/prints")
     async def clear_prints(request: Request):

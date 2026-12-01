@@ -131,8 +131,11 @@
     </section>
 
     <section class="card wide" id="card-history" aria-labelledby="h-hist">
-      <div class="job-head"><h2 id="h-hist">Print history</h2><button class="btn btn-ghost control-only" id="hist-clear">Clear</button></div>
+      <div class="job-head"><h2 id="h-hist">Print history</h2>
+        <div class="head-actions"><a class="btn btn-ghost" id="hist-export" href="api/prints/export.csv" download="ad5x-prints.csv">Export CSV</a><button class="btn btn-ghost control-only" id="hist-clear">Clear</button></div>
+      </div>
       <div id="hist-summary" class="muted"></div>
+      <div id="hist-periods" class="muted"></div>
       <ul id="history" class="files"></ul>
     </section>
 
