@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.15.0
+- **History export and summary.** An **Export CSV** button under Print history downloads every recorded print (times in UTC,
+  duration, grams, filament, energy and total cost). Two lines show the last 7 and 30 days: prints, hours, grams and cost.
+  File names that a spreadsheet could run as a formula are made harmless with a leading apostrophe.
+
 ## 0.14.0
 - **Maintenance reminders.** A Maintenance card lists jobs (extruder, nozzle, rails, belts) with how many print hours may pass
   between them. The app counts the time of every print that ends; a job turns due soon, then due; you mark it done. One alert

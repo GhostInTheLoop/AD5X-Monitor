@@ -60,6 +60,8 @@ class Backend(Protocol):
     async def configure_slot(self, slot: int, material: str, color: str) -> bool: ...
     async def set_fan(self, fan: str, percent: int) -> bool: ...
     def prints(self, limit: int = 50) -> dict[str, Any]: ...
+    def all_prints(self) -> list[dict[str, Any]]: ...
+    def prints_summary(self) -> dict[str, Any]: ...
     def clear_prints(self) -> None: ...
     def save_preview(self, name: str, blob: bytes) -> None: ...
     def load_preview(self, name: str) -> bytes | None: ...
@@ -342,6 +344,12 @@ class RealBackend:
 
     def prints(self, limit: int = 50) -> dict[str, Any]:
         return self._store.prints(limit)
+
+    def all_prints(self) -> list[dict[str, Any]]:
+        return self._store.all_prints()
+
+    def prints_summary(self) -> dict[str, Any]:
+        return self._store.summary()
 
     def save_preview(self, name: str, blob: bytes) -> None:
         self._store.save_preview(name, blob)
@@ -647,6 +655,12 @@ class MockBackend:
 
     def prints(self, limit: int = 50) -> dict[str, Any]:
         return self._store.prints(limit)
+
+    def all_prints(self) -> list[dict[str, Any]]:
+        return self._store.all_prints()
+
+    def prints_summary(self) -> dict[str, Any]:
+        return self._store.summary()
 
     def save_preview(self, name: str, blob: bytes) -> None:
         self._store.save_preview(name, blob)

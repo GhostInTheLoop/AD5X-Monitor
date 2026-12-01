@@ -139,6 +139,13 @@ button. It is off by default because **no delete command is documented for this 
 - If it does not work on your printer, delete files on the printer's own screen. Please tell me what the log says: the lines
   `Delete attempt ...` show which command forms were tried and whether the file was still there afterwards.
 
+## Export and weekly summary
+Under **Print history**, two lines show the last 7 and the last 30 days: number of prints (and how many finished), print hours,
+filament grams and cost. **Export CSV** downloads the whole history as `ad5x-prints.csv`, oldest first, with the columns
+started, ended, file, result, duration (minutes), filament (g), filament cost, energy cost, total cost and error code.
+Times are in UTC. The file opens in Excel, Numbers or Google Sheets. A file name that starts with `=`, `+`, `-` or `@` gets a
+leading `'` so that a spreadsheet cannot run it as a formula. All figures are estimates.
+
 ## Printing a file again
 Every row in **Print history** has a **Print again** button. It opens the normal Start print dialog for that file with the
 filament slots you used last time already selected (as long as those slots still hold filament), so you only confirm. The

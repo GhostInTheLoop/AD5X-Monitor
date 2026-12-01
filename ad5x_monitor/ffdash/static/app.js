@@ -912,7 +912,21 @@ function printAgain(r) {
   if (!file) return toast("That file is no longer on the printer. Upload it again from the Files card.", true);
   return startPrintFlow(file, r.mapping || null);
 }
+// <period-summary>
+// "Last 7 days: 5 prints (4 finished) · 12.4 h · 210 g · £4.10": a line for each period, nothing for an empty one.
+function periodLine(label, p, fmtMoney) {
+  if (!p || !p.count) return "";
+  const parts = [`${p.count} print${p.count === 1 ? "" : "s"} (${p.finished} finished)`, `${p.hours} h`, `${p.filament_g} g`];
+  if (p.cost > 0) parts.push(fmtMoney(p.cost));
+  return `${label}: ${parts.join(" · ")}`;
+}
+// </period-summary>
+async function loadPeriods() {
+  let d; try { d = await api("api/prints/summary"); } catch (_) { return; }
+  $("hist-periods").replaceChildren(...[periodLine("Last 7 days", d.week, money), periodLine("Last 30 days", d.month, money)].filter(Boolean).map((t) => h("div", { text: t })));
+}
 async function loadHistory() {
+  loadPeriods();
   let data; try { data = await api("api/prints?limit=25"); } catch (_) { return; }
   const t = data.totals;
   $("hist-summary").textContent = t.count ? `${t.count} print${t.count === 1 ? "" : "s"} · ${t.finished} finished · ${t.hours} h · ${t.filament_g} g filament${t.cost > 0 ? ` · ${money(t.cost)}` : ""} (estimates)` : "No prints recorded yet.";

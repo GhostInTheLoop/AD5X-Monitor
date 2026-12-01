@@ -27,6 +27,22 @@ def preview_key(name: str) -> str:
     return key or "unnamed"
 
 
+def _num(value: Any) -> float:
+    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) and value == value else 0.0
+
+
+def period_summary(recs: list[dict[str, Any]], since: float) -> dict[str, Any]:
+    """Totals over the prints that ended at or after `since`. Odd or missing numbers count as zero, never as an error."""
+    rows = [r for r in recs if _num(r.get("ended")) >= since > 0]
+    count = lambda result: sum(1 for r in rows if r.get("result") == result)  # noqa: E731
+    return {
+        "count": len(rows), "finished": count("finished"), "cancelled": count("cancelled"), "failed": count("failed"),
+        "hours": round(sum(_num(r.get("duration_s")) for r in rows) / 3600, 1),
+        "filament_g": round(sum(_num(r.get("filament_g")) for r in rows), 1),
+        "cost": round(sum(_num(r.get("filament_cost")) + _num(r.get("energy_cost")) for r in rows), 2),
+    }
+
+
 class StorageHealth:
     """Is saving actually working?  mode: "memory" (no data folder configured), "disk" (saving), "broken" (configured but failing).
 
@@ -157,6 +173,16 @@ class DataStore:
             "cost": round(sum(float(r.get("filament_cost") or 0) + float(r.get("energy_cost") or 0) for r in recs), 2),
         }
         return {"items": list(reversed(recs))[: max(1, min(limit, 500))], "totals": totals}
+
+    def all_prints(self) -> list[dict[str, Any]]:
+        """Every recorded print, oldest first (for the CSV export)."""
+        return self._read_prints()
+
+    def summary(self, now: float | None = None) -> dict[str, Any]:
+        """Totals for the last 7 and 30 days, from the prints that ended in them."""
+        now = float(now if now is not None else time.time())
+        recs = self._read_prints()
+        return {"week": period_summary(recs, now - 7 * 86400), "month": period_summary(recs, now - 30 * 86400)}
 
     def clear_prints(self) -> None:
         self._mem.clear()
