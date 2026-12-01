@@ -470,6 +470,15 @@ function fileMeta(f) {
 // Spools can load after the files do, so refresh just the text (the thumbnails must not reload).
 function refreshFileCosts() { for (const r of state.fileRows || []) r.el.textContent = fileMeta(r.f); }
 
+// <thumb-retry>
+// The printer sometimes refuses a picture while it is busy: try once more a few seconds later before giving up.
+function onThumbError(img, url, later) {
+  if (img.dataset.retried) { img.style.visibility = "hidden"; return; }
+  img.dataset.retried = "1";
+  later(() => { img.src = url + "&retry=1"; }, 4000);
+}
+// </thumb-retry>
+
 async function loadFiles() {
   try { state.files = await api("api/files"); } catch (_) { return; }
   state.thumbFor = null; if (state.status) updateThumb(state.status.file);
@@ -478,8 +487,9 @@ async function loadFiles() {
   state.fileRows = [];
   if (!state.files.length) { list.append(h("li", { class: "muted", text: "No files reported by the printer." })); return; }
   for (const f of state.files) {
-    const img = h("img", { alt: "", loading: "lazy", src: "api/files/thumb?name=" + encodeURIComponent(f.name) });
-    img.onerror = () => { img.style.visibility = "hidden"; };
+    const thumbUrl = "api/files/thumb?name=" + encodeURIComponent(f.name);
+    const img = h("img", { alt: "", loading: "lazy", src: thumbUrl });
+    img.onerror = () => onThumbError(img, thumbUrl, setTimeout);
     const metaEl = h("div", { class: "muted", text: fileMeta(f) });
     state.fileRows.push({ f, el: metaEl });
     list.append(h("li", {}, img,

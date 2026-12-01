@@ -45,6 +45,7 @@ class Backend(Protocol):
     def status(self) -> dict[str, Any]: ...
     def history(self) -> list[dict[str, Any]]: ...
     async def files(self) -> list[dict[str, Any]]: ...
+    def known_files(self) -> list[dict[str, Any]]: ...
     async def thumbnail(self, name: str) -> bytes | None: ...
     async def pause(self) -> bool: ...
     async def resume(self) -> bool: ...
@@ -373,6 +374,10 @@ class RealBackend:
             self._files_cache = sorted(out.values(), key=lambda f: f["name"].lower())
         return self._files_cache
 
+    def known_files(self) -> list[dict[str, Any]]:
+        """The file list as last read from the printer (no request is made)."""
+        return self._files_cache
+
     async def thumbnail(self, name: str) -> bytes | None:
         if self._client is None:
             return None
@@ -670,6 +675,9 @@ class MockBackend:
         return list(self._history)
 
     async def files(self) -> list[dict[str, Any]]:
+        return self._files
+
+    def known_files(self) -> list[dict[str, Any]]:
         return self._files
 
     async def thumbnail(self, name: str) -> bytes | None:
