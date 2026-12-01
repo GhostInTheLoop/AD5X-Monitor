@@ -123,8 +123,8 @@ colour's grams in the **Send** dialog ("Needs about 340.0 g (£6.80)"), and in t
 - While a print runs, the **Job** card shows `Est. cost ~...` under Progress. It uses the slots you picked when you started
   the print from this panel (otherwise the file's own slots) and shows nothing if a colour cannot be priced.
 - A spool without a price adds nothing (it is not counted as free). A cancelled or failed print is charged for what it used.
-- **Electricity** is optional: set **Electricity price per kWh** and **Printer average power (W)** in the options and each
-  print also gets an electricity cost (hours x kW x price). It is an estimate from your average figure; a smart plug with
+- **Electricity** is optional: set **Electricity price per kWh** (in pence or cents, as on your bill: `29.9` for 29.9p) and **Printer average power (W)**
+  in the options and each print also gets an electricity cost (hours x kW x price). It is an estimate from your average figure; a smart plug with
   power monitoring will tell you the real average. Leave either at 0 to leave electricity out.
 - Set the **Currency symbol** in the options (default `£`; change it for another currency, for example `$` or `EUR`). All costs are estimates, in your own currency; nothing is converted.
 

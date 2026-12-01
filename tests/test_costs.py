@@ -162,14 +162,18 @@ def test_the_page_gets_the_currency_and_the_options_exist():
         assert c.get("/api/config").json()["currency"] == "£"
     cfg = yaml.safe_load((ROOT / "ad5x_monitor/config.yaml").read_text())
     assert cfg["options"]["currency"] == "£" and cfg["options"]["electricity_price"] == 0 and cfg["options"]["printer_watts"] == 0
-    assert cfg["schema"]["electricity_price"] == "float(0,10)" and cfg["schema"]["printer_watts"] == "int(0,2000)"
+    assert cfg["schema"]["electricity_price"] == "float(0,1000)" and cfg["schema"]["printer_watts"] == "int(0,2000)"
     assert set(cfg["options"]) == set(cfg["schema"])
     tr = yaml.safe_load((ROOT / "ad5x_monitor/translations/en.yaml").read_text())
     assert set(tr["configuration"]) == set(cfg["options"])
     import importlib
     run = importlib.import_module("run")
-    env = run.env_from_options({"check_code": "12345678", "currency": "£", "electricity_price": 0.28, "printer_watts": 150})
-    assert (env["FF_CURRENCY"], env["FF_KWH_PRICE"], env["FF_PRINTER_WATTS"]) == ("£", "0.28", "150")
+    env = run.env_from_options({"check_code": "12345678", "currency": "£", "electricity_price": 28, "printer_watts": 150})
+    assert (env["FF_CURRENCY"], env["FF_KWH_PRICE"], env["FF_PRINTER_WATTS"]) == ("£", "0.28", "150")                  # entered in pence
+    for pence, expected in ((29.9, 0.299), (0, 0.0), (None, 0.0), ("", 0.0), (150, 1.5), (7.25, 0.0725)):
+        got = run.env_from_options({"check_code": "12345678", "electricity_price": pence})["FF_KWH_PRICE"]
+        assert float(got) == expected, (pence, got)
+    assert Settings.from_env({"FF_MOCK": "1", "FF_KWH_PRICE": run.env_from_options({"check_code": "12345678", "electricity_price": 29.9})["FF_KWH_PRICE"]}).kwh_price == 0.299
 
 
 def test_spool_api_accepts_a_price():

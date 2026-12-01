@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.17.2
+- **Electricity price is now entered in pence or cents**, the way it appears on a bill (`29.9` for 29.9p). It used to expect
+  pounds (`0.299`) with a maximum of 10, so a normal value could not be saved. If you had already saved a value, check it.
+
 ## 0.17.1
 Security review fixes:
 - On a password-protected server (the read-only view), someone who was not logged in could read the settings (internal slicer
