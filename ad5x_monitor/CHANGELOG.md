@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.17.4
+- New option **Camera stream address**, for a camera that is not served by the printer itself (an AD5X has no camera of its
+  own). It must be an http(s) MJPEG address without credentials; it is used for the live view and the picture taken when a
+  print ends. The "could not connect" message now says which address (host and port only) was tried.
+
 ## 0.17.3
 - **The camera card says why it cannot show a picture** (no address, cannot connect, HTTP error, not a video stream, too slow)
   instead of a broken image, has a **Try again** button and no longer retries every two seconds; the reason is logged once.

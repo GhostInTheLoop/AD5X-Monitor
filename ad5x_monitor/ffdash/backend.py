@@ -167,6 +167,7 @@ class RealBackend:
                     except Exception:  # camera is optional
                         pass
                 self._status = self._sanitize(info)
+                self._with_camera_option(self._status)
                 self.camera_url = self._camera_url(info)
                 self._record(self._status)
                 self._on_success(self._status)
@@ -237,8 +238,16 @@ class RealBackend:
         self.host, self.serial = pick.ip, self.serial or pick.serial
         log.info("Found %s '%s' at %s", pick.model, pick.name, pick.ip)
 
+    def _with_camera_option(self, st: dict[str, Any]) -> dict[str, Any]:
+        """A camera set in the options is offered even if the printer itself reports none."""
+        if self.s.camera_url and isinstance(st.get("caps"), dict):
+            st["caps"]["camera"] = True
+        return st
+
     def _camera_url(self, info: Any) -> str:
         """Only ever proxy a stream on the printer itself (no SSRF via a crafted URL)."""
+        if self.s.camera_url:                                  # set by the administrator in the options, so it may be another device
+            return self.s.camera_url
         default = f"http://{self.host}:8080/?action=stream"
         url = getattr(info, "camera_stream_url", "") or ""
         try:

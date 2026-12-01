@@ -165,3 +165,60 @@ def test_the_page_stops_retrying_and_shows_the_reason_with_a_try_again_button():
         assert needle in html, needle
     for needle in ("const camera = { failed: false }", "!camera.failed", 'api("api/camera/check")', "camera.failed = true", "camera.failed = false", "r.reason"):
         assert needle in js, needle
+
+
+# ---------------------------------------------------------------- a camera that is not the printer's own
+
+
+def test_the_message_names_where_it_tried_but_nothing_more():
+    ok, reason = asyncio.run(probe_camera("http://127.0.0.1:9/private/path?token=SECRET&x=1"))
+    assert ok is False and "127.0.0.1:9" in reason and "SECRET" not in reason and "private" not in reason
+    from ffdash.snapshot import _where
+    assert _where("http://cam.local:8080/?action=stream") == "cam.local:8080"
+    assert _where("http://a\x00b\x1b[31m.example/x") .count("\x1b") == 0 and len(_where("http://" + "h" * 200 + "/x")) <= 60
+    assert _where("") == "that address" and _where("http://[bad/x") == "that address"
+
+
+def test_the_camera_address_option_is_validated():
+    ok = "http://192.168.1.50:8080/?action=stream"
+    Settings(mock=True, camera_url=ok).validate()
+    Settings(mock=True, camera_url="https://cam.example/stream.mjpg").validate()
+    Settings(mock=True, camera_url="").validate()
+    for bad in ("rtsp://192.168.1.50/stream", "ftp://x/y", "192.168.1.50:8080", "http://", "http://user:pw@cam/x", "http://cam/a b", "http://cam/\x00",
+                "http://cam/\n", "javascript:alert(1)", "http://" + "a" * 300 + "/x", "file:///etc/passwd"):
+        with pytest.raises(Exception) as e:
+            Settings(mock=True, camera_url=bad).validate()
+        assert "camera address" in str(e.value), bad
+    assert Settings.from_env({"FF_MOCK": "1", "FF_CAMERA_URL": f"  {ok}  "}).camera_url == ok
+
+
+def test_the_option_overrides_the_printers_own_address_and_makes_the_card_appear():
+    own = "http://192.168.1.50:8080/?action=stream"
+    elsewhere = "http://192.168.1.77:8081/video.mjpg"
+    plain = RealBackend(Settings(check_code="12345678", printer_host="192.168.1.50"))
+    plain.host = "192.168.1.50"
+    assert plain._camera_url(SimpleNamespace(camera_stream_url="", has_camera=True)) == own
+    assert plain._camera_url(SimpleNamespace(camera_stream_url="http://evil.example/x", has_camera=True)) == own      # a printer cannot redirect it
+    set_up = RealBackend(Settings(check_code="12345678", printer_host="192.168.1.50", camera_url=elsewhere))
+    set_up.host = "192.168.1.50"
+    assert set_up._camera_url(SimpleNamespace(camera_stream_url="", has_camera=False)) == elsewhere                   # works with no camera reported
+    assert set_up._camera_url(SimpleNamespace(camera_stream_url="http://evil.example/x", has_camera=True)) == elsewhere
+    st = {"caps": {"camera": False}}
+    assert set_up._with_camera_option(st)["caps"]["camera"] is True
+    assert plain._with_camera_option({"caps": {"camera": False}})["caps"]["camera"] is False                        # no option: no change
+    assert set_up._with_camera_option({}) == {} and set_up._with_camera_option({"caps": None}) == {"caps": None}
+
+
+def test_the_option_is_in_the_manifest_the_environment_and_the_docs():
+    import importlib
+
+    import yaml
+    cfg = yaml.safe_load((ROOT / "ad5x_monitor/config.yaml").read_text(encoding="utf-8"))
+    assert cfg["options"]["camera_url"] == "" and cfg["schema"]["camera_url"] == "str?" and set(cfg["options"]) == set(cfg["schema"])
+    tr = yaml.safe_load((ROOT / "ad5x_monitor/translations/en.yaml").read_text(encoding="utf-8"))
+    assert set(tr["configuration"]) == set(cfg["options"])
+    run = importlib.import_module("run")
+    assert run.env_from_options({"check_code": "12345678"})["FF_CAMERA_URL"] == ""
+    assert run.env_from_options({"check_code": "12345678", "camera_url": " http://c/x "})["FF_CAMERA_URL"] == "http://c/x"
+    docs = (ROOT / "ad5x_monitor/DOCS.md").read_text(encoding="utf-8")
+    assert "Camera stream address" in docs and "MJPEG" in docs

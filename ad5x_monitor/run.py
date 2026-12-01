@@ -30,6 +30,7 @@ def env_from_options(opts: dict) -> dict[str, str]:
         "FF_HOST": str(opts.get("printer_host", "")).strip(),
         "FF_SERIAL": str(opts.get("serial_number", "")).strip(),
         "FF_CHECK_CODE": str(opts.get("check_code", "")).strip(),
+        "FF_CAMERA_URL": str(opts.get("camera_url", "") or "").strip(),
         "FF_SLICER_URL": str(opts.get("slicer_url", "") or "").strip(),
         "FF_SLICER_DIR": str(opts.get("slicer_folder", "/share/orcaslicer") or "").strip(),
         "FF_WEBHOOK_URL": webhook_url(opts),

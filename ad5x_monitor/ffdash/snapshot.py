@@ -9,6 +9,8 @@ from __future__ import annotations
 import asyncio
 import logging
 
+from urllib.parse import urlparse
+
 import aiohttp
 
 log = logging.getLogger("ffdash.snapshot")
@@ -31,6 +33,15 @@ def first_frame(buffer: bytes) -> bytes | None:
             return buffer[start:end + 2]
         start = buffer.find(_SOI, start + 1)                        # that start marker led nowhere: try the next one
     return None
+
+
+def _where(url: str) -> str:
+    """host:port of a camera address, for the message (never the path or anything after it)."""
+    try:
+        netloc = urlparse(url).netloc
+    except ValueError:
+        return "that address"
+    return "".join(c for c in netloc if c.isprintable())[:60] or "that address"
 
 
 def camera_problem(status: int, content_type: str) -> str:
@@ -56,7 +67,7 @@ async def probe_camera(url: str) -> tuple[bool, str]:
     except asyncio.TimeoutError:
         return False, "The camera did not answer in time"
     except (aiohttp.ClientConnectorError, ConnectionError):
-        return False, "Could not connect to the camera (is it switched on, and is its port reachable?)"
+        return False, f"Could not connect to the camera at {_where(url)} (is it switched on, and is its port reachable?)"
     except (aiohttp.ClientError, OSError, ValueError) as err:
         return False, f"The camera connection failed ({err.__class__.__name__})"
 
