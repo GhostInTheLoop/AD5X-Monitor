@@ -32,3 +32,21 @@ def test_the_page_is_told_the_electricity_figures():
     s = Settings(mock=True, poll_seconds=60, kwh_price=0.28, printer_watts=150)
     with TestClient(create_app(s, MockBackend(s)), base_url="http://localhost") as c:
         assert c.get("/api/config").json()["energy"] == {"kwh_price": 0.28, "watts": 150}
+
+
+def test_the_job_card_shows_the_running_print_cost_and_the_status_carries_the_chosen_slots():
+    html = (ROOT / "ad5x_monitor/ffdash/static/index.html").read_text(encoding="utf-8")
+    js = APP_JS.read_text(encoding="utf-8")
+    assert 'id="s-cost" class="sub"' in html and html.index('id="s-progress"') < html.index('id="s-cost"') < html.index('id="s-layer"')
+    assert "runningCost(st)" in js and "Est. cost ~${money(rc)}" in js
+
+    s = Settings(mock=True, poll_seconds=60)
+    b = MockBackend(s)
+    b.state = "printing"
+    with TestClient(create_app(s, b), base_url="http://localhost") as c:
+        assert "plan_slots" not in c.get("/api/status").json()
+        b.spools.set_plan(c.get("/api/status").json()["file"], [{"slot": 2, "grams": 5, "tool": 0}, {"slot": 1, "grams": 5, "tool": 1}])
+        b.spools.bind(c.get("/api/status").json()["file"])
+        assert c.get("/api/status").json()["plan_slots"] == {"0": 2, "1": 1}
+        b.file = "another.gcode"                                                           # a different file is printing now
+        assert "plan_slots" not in c.get("/api/status").json()

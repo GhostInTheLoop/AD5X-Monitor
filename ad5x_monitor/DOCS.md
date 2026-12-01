@@ -120,6 +120,8 @@ colour's grams in the **Send** dialog ("Needs about 340.0 g (£6.80)"), and in t
 - The **Files** list shows an estimate for each file, marked `~` (for example `~£6.80`). It prices each colour from the spool
   loaded in the slot the file was sliced for, or else the average price of your other spools of the same material. It is a
   guess, because the slot is chosen when you start the print, and no figure is shown if a colour cannot be priced.
+- While a print runs, the **Job** card shows `Est. cost ~...` under Progress. It uses the slots you picked when you started
+  the print from this panel (otherwise the file's own slots) and shows nothing if a colour cannot be priced.
 - A spool without a price adds nothing (it is not counted as free). A cancelled or failed print is charged for what it used.
 - **Electricity** is optional: set **Electricity price per kWh** and **Printer average power (W)** in the options and each
   print also gets an electricity cost (hours x kW x price). It is an estimate from your average figure; a smart plug with
