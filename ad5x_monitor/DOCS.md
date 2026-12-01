@@ -117,6 +117,9 @@ Give each spool a **Price paid** (when you add or edit it) and every print is ch
 grams used x price / full spool weight. The cost appears on the history row, in the history summary, next to each
 colour's grams in the **Send** dialog ("Needs about 340.0 g (£6.80)"), and in the spool's usage list.
 - The cost is fixed when the print ends, so changing a spool's price later does not change past prints.
+- The **Files** list shows an estimate for each file, marked `~` (for example `~£6.80`). It prices each colour from the spool
+  loaded in the slot the file was sliced for, or else the average price of your other spools of the same material. It is a
+  guess, because the slot is chosen when you start the print, and no figure is shown if a colour cannot be priced.
 - A spool without a price adds nothing (it is not counted as free). A cancelled or failed print is charged for what it used.
 - **Electricity** is optional: set **Electricity price per kWh** and **Printer average power (W)** in the options and each
   print also gets an electricity cost (hours x kW x price). It is an estimate from your average figure; a smart plug with
