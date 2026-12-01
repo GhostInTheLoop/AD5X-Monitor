@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.11.0
+- **Delete files from the printer (experimental, off by default).** New option adds a **Delete** button to the Files list. No
+  delete command is documented for the printer, so the app tries two forms and then checks the printer's own file list; it
+  reports "deleted" only if the file is really gone. Idle printer only, confirmation required, read-only mode disables it.
+
 ## 0.10.4
 - **Fewer blank pictures in the Files list.** Each picture used to make the app read the printer's whole file list again, so a
   page of ten files sent about thirty requests at once, and a busy printer refused some of them. Now the list the app already

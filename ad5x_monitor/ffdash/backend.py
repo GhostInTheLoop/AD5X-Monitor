@@ -46,6 +46,7 @@ class Backend(Protocol):
     def history(self) -> list[dict[str, Any]]: ...
     async def files(self) -> list[dict[str, Any]]: ...
     def known_files(self) -> list[dict[str, Any]]: ...
+    async def delete_file(self, name: str) -> dict[str, Any]: ...
     async def thumbnail(self, name: str) -> bytes | None: ...
     async def pause(self) -> bool: ...
     async def resume(self) -> bool: ...
@@ -63,6 +64,14 @@ class Backend(Protocol):
     def load_preview(self, name: str) -> bytes | None: ...
     def has_preview(self, name: str) -> bool: ...
     async def upload(self, path: str, start: bool, leveling: bool, tools: list[dict[str, Any]], mapping: dict[int, int]) -> bool: ...
+
+
+_BAD_NAME = re.compile(r"[\x00-\x1f\x7f/\\]")
+
+
+def valid_file_name(name: str) -> bool:
+    """A name that can be put into a printer command: no control characters (which would start another command) or path parts."""
+    return isinstance(name, str) and 0 < len(name) <= 255 and not _BAD_NAME.search(name) and name.strip() == name and name not in (".", "..")
 
 
 def sniff_image_type(data: bytes) -> str:
@@ -93,6 +102,7 @@ class RealBackend:
         self._history: deque[dict[str, Any]] = deque(self._store.load_history(), maxlen=HISTORY_LEN)
         self._last_save = 0.0
         self._files_cache: list[dict[str, Any]] = []
+        self._deleted: set[str] = set()     # files we deleted, hidden until the printer's own full list stops showing them
         self._wake = asyncio.Event()
         self._ha = HomeAssistant(settings.ha_token, settings.ha_api, spools=self.spools, low_g=settings.spool_low_g)
         self._jobs = JobTracker(Notifier(settings.webhook_url), self._store, settings.cooled_below, settings.stall_minutes, spools=self.spools, ha=self._ha,
@@ -365,14 +375,53 @@ class RealBackend:
                 }
         except Exception as err:
             log.warning("recent file list failed: %s", self._scrub(str(err)))
+        listed = False
         try:
-            for name in await c.files.get_file_list():
+            full = await c.files.get_file_list()
+            listed = True
+            for name in full:
                 out.setdefault(name, {"name": name, "print_time_s": None, "weight_g": None, "multicolor": False, "tools": []})
+            for gone in list(self._deleted):
+                if gone in full:
+                    self._deleted.discard(gone)               # it is back on the printer (uploaded again): show it
+                else:
+                    out.pop(gone, None)                       # the printer's "recent files" list can lag behind a deletion
         except Exception as err:
             log.info("file list failed: %s", self._scrub(str(err)))
-        if out:
+        if out or listed:
             self._files_cache = sorted(out.values(), key=lambda f: f["name"].lower())
         return self._files_cache
+
+    # Forms of the printer's file path to try, in this order. Experimental: no delete command is documented for this printer, so
+    # every attempt is checked against the printer's own list afterwards and only a file that is really gone counts as deleted.
+    DELETE_ATTEMPTS = ("~M30 /data/{name}", "~M30 0:/user/{name}")
+
+    async def delete_file(self, name: str) -> dict[str, Any]:
+        """Ask the printer to delete a stored file and check that it really went. Never reports success without proof."""
+        c = self._need_client()
+        if not valid_file_name(name):
+            raise CommandError("That file name cannot be sent to the printer")
+        if name not in {f["name"] for f in await self.files()}:
+            raise CommandError("The printer does not list that file")
+        tried: list[str] = []
+        for template in self.DELETE_ATTEMPTS:
+            cmd = template.format(name=name)
+            tried.append(template.replace("{name}", "<file>"))
+            try:
+                reply = await c.tcp_client.send_command_async(cmd)
+            except Exception as err:
+                log.info("Delete attempt %r failed: %s", tried[-1], err.__class__.__name__)
+                continue
+            try:
+                still_there = name in await c.files.get_file_list()
+            except Exception as err:
+                raise CommandError("Could not read the printer's file list to check the result") from err
+            log.info("Delete attempt %r: printer said %r; file %s", tried[-1], str(reply or "")[:60].strip(), "still there" if still_there else "gone")
+            if not still_there:
+                self._deleted.add(name)
+                await self.files()
+                return {"deleted": True, "tried": tried}
+        return {"deleted": False, "tried": tried}
 
     def known_files(self) -> list[dict[str, Any]]:
         """The file list as last read from the printer (no request is made)."""
@@ -679,6 +728,15 @@ class MockBackend:
 
     def known_files(self) -> list[dict[str, Any]]:
         return self._files
+
+    async def delete_file(self, name: str) -> dict[str, Any]:
+        if not valid_file_name(name) or name not in {f["name"] for f in self._files}:
+            raise CommandError("The printer does not list that file")
+        self.calls.append(("delete_file", name))
+        if getattr(self, "delete_works", True):
+            self._files = [f for f in self._files if f["name"] != name]
+            return {"deleted": True, "tried": ["~M30 /data/<file>"]}
+        return {"deleted": False, "tried": ["~M30 /data/<file>", "~M30 0:/user/<file>"]}
 
     async def thumbnail(self, name: str) -> bytes | None:
         seed = sum(map(ord, name))

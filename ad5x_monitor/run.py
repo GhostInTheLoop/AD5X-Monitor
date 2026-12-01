@@ -33,6 +33,7 @@ def env_from_options(opts: dict) -> dict[str, str]:
         "FF_SLICER_URL": str(opts.get("slicer_url", "") or "").strip(),
         "FF_SLICER_DIR": str(opts.get("slicer_folder", "/share/orcaslicer") or "").strip(),
         "FF_WEBHOOK_URL": webhook_url(opts),
+        "FF_EXPERIMENTAL_DELETE": "1" if opts.get("experimental_delete") else "0",
         "FF_CURRENCY": str(opts.get("currency", "£") or "").strip(),
         "FF_KWH_PRICE": str(opts.get("electricity_price", 0) or 0),
         "FF_PRINTER_WATTS": str(opts.get("printer_watts", 0) or 0),

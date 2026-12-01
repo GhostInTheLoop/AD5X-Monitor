@@ -441,6 +441,20 @@ function setupCamera(st) {
 document.addEventListener("visibilitychange", () => { if (state.status) setupCamera(state.status); });
 
 // ------------------------------------------------------------ files
+// Experimental (needs the add-on option): ask the printer to delete a file, then trust only the printer's own file list.
+async function deleteFileFlow(f) {
+  const st = state.status;
+  if (!st || !["ready", "completed", "cancelled"].includes(st.state)) return toast("Printer is busy", true);
+  const body = h("div", {}, h("p", {}, h("strong", { text: f.name }), " will be removed from the printer's storage."),
+    h("p", { class: "muted", text: "Experimental: no delete command is documented for this printer, so the app tries one and then checks the printer's file list. It only says \"deleted\" if the file is really gone." }));
+  if (!(await confirmDialog("Delete this file?", body, "Delete", true))) return;
+  try {
+    const r = await api("api/files/delete", { name: f.name, confirm: true });
+    toast(r.deleted ? "File deleted from the printer" : "The printer did not delete it. Delete it on the printer's screen instead.", !r.deleted);
+  } catch (e) { if (e.status !== 401) toast(e.message, true); }
+  loadFiles();
+}
+
 // <cost-estimate>
 // A rough price for a file in the printer's list, from the spools you have: each colour uses the spool in the slot the file was
 // sliced for, else the average price per gram of your priced spools of the same material. null when it cannot be worked out.
@@ -494,7 +508,8 @@ async function loadFiles() {
     state.fileRows.push({ f, el: metaEl });
     list.append(h("li", {}, img,
       h("div", { class: "meta" }, h("div", { class: "name", text: f.name, title: f.name }), metaEl),
-      h("button", { class: "btn file-start", text: "Print…", onclick: () => startPrintFlow(f) })));
+      h("button", { class: "btn file-start", text: "Print…", onclick: () => startPrintFlow(f) }),
+      state.cfg && state.cfg.delete_files ? h("button", { class: "btn small btn-danger control-only", type: "button", text: "Delete", onclick: () => deleteFileFlow(f) }) : null));
   }
 }
 
