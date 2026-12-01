@@ -14,6 +14,9 @@ configuration:
   webhook_id:
     name: Alert webhook ID (optional)
     description: Webhook ID of a Home Assistant automation. When set, print alerts (started, paused, resumed, finished, cancelled, failed) are posted to it.
+  camera_url:
+    name: Camera stream address (optional)
+    description: Only needed if your camera is not served by the printer itself. An http address that gives a live MJPEG stream, for example http://192.168.1.50:8080/?action=stream. Leave empty to use the printer's own camera.
   cooled_below_c:
     name: Bed cooled alert (°C)
     description: After a print ends, send a "cooled" alert once the bed is at or below this temperature (and its heater is off).

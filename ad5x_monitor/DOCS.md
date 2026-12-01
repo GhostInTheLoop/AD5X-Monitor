@@ -164,6 +164,12 @@ and has a **Try again** button (it does not keep retrying by itself). The same r
 - **Could not connect to the camera**: nothing answered at the camera's address. The app uses the address the printer reports,
   or the usual one, `http://<printer address>:8080/?action=stream`, when the printer has a camera but gives none. Check the
   camera is on and that nothing else (a slicer or phone app) is holding it.
+- **Is your camera part of the printer?** The app looks for the printer's own camera at the address above. An AD5X has no
+  camera of its own, and the printer software has no way to switch one on for it, so a camera you added (for example a webcam
+  on a small computer, or an IP camera) is a separate device and nothing is listening on the printer. Tell the app where it
+  is with the option **Camera stream address**, for example `http://192.168.1.50:8080/?action=stream`. It must give a live
+  **MJPEG** picture over plain `http`/`https`, without a user name or password in the address. Cameras that only offer RTSP or
+  need a login are not supported. Test the address in a browser on your computer first: you should see live video.
 - **The camera answered with HTTP 404** or **not with a video stream**: something answered at that address but it is not the
   camera's video. Open the address in a browser on your computer to see what it is, and tell me.
 - **The camera did not answer in time**: it is slow or busy; try again.

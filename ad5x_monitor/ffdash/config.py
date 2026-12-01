@@ -59,6 +59,7 @@ class Settings:
     slicer_dir: str = ""
     # Address of your slicer's web page (e.g. the OrcaSlicer add-on), shown as an "Open OrcaSlicer" link. Empty = no link.
     slicer_url: str = ""
+    camera_url: str = ""                 # a camera that is not served by the printer itself (http(s), MJPEG)
     ha_token: str = field(default="", repr=False)     # Supervisor token: lets the add-on publish entities to Home Assistant
     ha_api: str = "http://supervisor/core/api"
     currency: str = "£"                  # shown in front of costs
@@ -103,6 +104,7 @@ class Settings:
             max_upload_mb=max(1, min(2000, int(e.get("FF_MAX_UPLOAD_MB", "250")))),
             slicer_dir=e.get("FF_SLICER_DIR", "").strip(),
             slicer_url=e.get("FF_SLICER_URL", "").strip(),
+            camera_url=e.get("FF_CAMERA_URL", "").strip(),
             ha_token=e.get("FF_HA_TOKEN", "").strip(),
             ha_api=e.get("FF_HA_API", "http://supervisor/core/api").strip(),
             currency=e.get("FF_CURRENCY", "£").strip(),
@@ -145,6 +147,12 @@ class Settings:
                 raise ConfigError("The read-only view needs a password of 8-128 characters (it is reachable from your network)")
         if len(self.currency) > 4 or any(ord(c) < 32 or c in "<>&\"'" for c in self.currency):
             raise ConfigError("The currency symbol must be 0-4 plain characters such as $, £ or EUR")
+        if self.camera_url:
+            from urllib.parse import urlparse
+
+            c = urlparse(self.camera_url)
+            if c.scheme not in ("http", "https") or not c.hostname or c.username or c.password or any(ch.isspace() or ord(ch) < 32 for ch in self.camera_url) or len(self.camera_url) > 300:
+                raise ConfigError("The camera address must be an http:// or https:// link without a user name or password, such as http://192.168.1.50:8080/?action=stream")
         if self.ha_token:
             from urllib.parse import urlparse
 
