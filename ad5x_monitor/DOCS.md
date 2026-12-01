@@ -112,6 +112,17 @@ Both are stored in the add-on's own persistent storage (`/data/ffdash`), readabl
 if you uninstall the add-on. File names are part of the history; **Clear** in the card empties the print list.
 Filament weights are the printer's estimates, not measurements. The last 500 prints are kept.
 
+## Cost of a print
+Give each spool a **Price paid** (when you add or edit it) and every print is charged for the filament it used:
+grams used x price / full spool weight. The cost appears on the history row, in the history summary, next to each
+colour's grams in the **Send** dialog ("Needs about 340.0 g (£6.80)"), and in the spool's usage list.
+- The cost is fixed when the print ends, so changing a spool's price later does not change past prints.
+- A spool without a price adds nothing (it is not counted as free). A cancelled or failed print is charged for what it used.
+- **Electricity** is optional: set **Electricity price per kWh** and **Printer average power (W)** in the options and each
+  print also gets an electricity cost (hours x kW x price). It is an estimate from your average figure; a smart plug with
+  power monitoring will tell you the real average. Leave either at 0 to leave electricity out.
+- Set the **Currency symbol** in the options (default `$`). All costs are estimates, in your own currency; nothing is converted.
+
 ## Preheat and cool down
 The **Preheat** buttons set the nozzle and bed for a material in one click: PLA 210/60, PETG 240/80, ABS 250/100,
 TPU 225/50 (°C, nozzle/bed). They are capped by the **Maximum nozzle/bed** options and work only while the printer
@@ -197,6 +208,48 @@ actions:
         {% elif e.event == 'offline' %}Lost the printer for {{ e.minutes }} min during {{ e.file }}.
         {% else %}{{ e.file }} ({{ e.progress | round(0) | int }}%){% endif %}
 ```
+
+## Home Assistant sensors and events
+The add-on publishes the printer to Home Assistant, so you can put it on any dashboard and use it in automations without
+setting anything up. Turn it off with the option **Home Assistant sensors and events**.
+
+**Sensors** (all named `AD5X ...`):
+
+| Entity | What it shows |
+| --- | --- |
+| `sensor.ad5x_status` | `ready`, `printing`, `paused`, `completed`, `error`, ... or `offline` (attributes: file, model, firmware, error code) |
+| `sensor.ad5x_progress` | percent done while a job runs |
+| `sensor.ad5x_current_file`, `sensor.ad5x_layer` | the file and layer (attribute: total layers) |
+| `sensor.ad5x_nozzle_temperature`, `sensor.ad5x_bed_temperature` | current temperature (attribute: target) |
+| `sensor.ad5x_elapsed_time`, `sensor.ad5x_time_remaining` | minutes |
+| `sensor.ad5x_end_time` | estimated finish, as a timestamp (shows as "in 3 hours" on a dashboard) |
+| `sensor.ad5x_slot_1` ... `_4` | the filament in each slot (attributes: colour, spool name, grams left, low) |
+| `binary_sensor.ad5x_online`, `_printing`, `_problem`, `_spool_low` | on/off flags |
+
+When the printer cannot be reached the sensors show `unavailable`; while the add-on is stopped they do too.
+
+**Events** are fired for every print alert, named `ad5x_monitor_` plus the alert: `ad5x_monitor_started`, `_paused`,
+`_resumed`, `_finished`, `_cancelled`, `_failed`, `_cooled`, `_runout`, `_stalled`, `_offline`, `_reconnected`, `_spool_low`.
+The event data is the same message the webhook receives (file, progress, layers, grams used ...). Example automation:
+
+```yaml
+trigger:
+  - platform: event
+    event_type: ad5x_monitor_finished
+action:
+  - service: notify.mobile_app_my_phone
+    data:
+      message: "Print finished: {{ trigger.event.data.file }}"
+```
+
+Notes:
+- **Nothing can be controlled through this.** It only reports; pausing or cancelling is done in the panel.
+- The sensors are created through Home Assistant's API, so they have no unique ID: you can use and show them, but you
+  cannot rename them or change their icon in the Home Assistant interface, and they are not part of any device.
+- Home Assistant forgets such sensors when it restarts. The add-on sends all of them again every minute, so they are back
+  within a minute.
+- The add-on asks for Home Assistant API access to do this. If the log says "does the add-on have Home Assistant API
+  access?", reinstall or update the add-on so Home Assistant grants it.
 
 ## If saving is not working
 Spools, print history, the saved chart and the 3D drawings are stored in the add-on's persistent storage. If it

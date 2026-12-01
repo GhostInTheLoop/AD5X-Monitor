@@ -154,6 +154,7 @@ class DataStore:
             "count": len(recs), "finished": len(done),
             "hours": round(sum(float(r.get("duration_s") or 0) for r in recs) / 3600, 1),
             "filament_g": round(sum(float(r.get("filament_g") or 0) for r in recs), 1),
+            "cost": round(sum(float(r.get("filament_cost") or 0) + float(r.get("energy_cost") or 0) for r in recs), 2),
         }
         return {"items": list(reversed(recs))[: max(1, min(limit, 500))], "totals": totals}
 

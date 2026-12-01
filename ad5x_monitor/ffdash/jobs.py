@@ -14,8 +14,10 @@ END_RESULT = {"finished": "finished", "cancelled": "cancelled", "failed": "faile
 
 class JobTracker:
     def __init__(self, notifier: Notifier, store: DataStore, cooled_below: float = 40.0, stall_minutes: float = 20.0,
-                 offline_after: float = 120.0, spools: SpoolStore | None = None) -> None:
-        self.spools = spools
+                 offline_after: float = 120.0, spools: SpoolStore | None = None, ha: Any = None,
+                 kwh_price: float = 0.0, printer_watts: float = 0.0) -> None:
+        self.spools, self.ha = spools, ha
+        self.kwh_price, self.printer_watts = kwh_price, printer_watts
         self.events = JobEvents(cooled_below, stall_minutes)
         self.notifier, self.store, self.offline_after = notifier, store, offline_after
         self.lost_since: float | None = None
@@ -46,11 +48,13 @@ class JobTracker:
 
     def _dispatch(self, ev: dict[str, Any]) -> None:
         follow_ups: list[dict[str, Any]] = []
+        filament_cost = 0.0
         if ev["event"] == "started" and self.spools:
             self.spools.bind(ev.get("file", ""))
         if ev["event"] in ENDED and self.spools:
             result = self.spools.apply_end(END_RESULT[ev["event"]], ev.get("progress", 0), ev.get("filament_g", 0),
                                            self.events.last_slot, ev.get("file", ""))
+            filament_cost = round(sum(float(u.get("cost") or 0) for u in result["used"]), 2)
             for spool in result["low"]:                       # a spool just ran low: say so once, after the print's own alert
                 label = (spool["name"] or f"{spool['brand']} {spool['material']}").strip()
                 follow_ups.append(self.events.make("spool_low", None, spool=label, slot=spool["slot"], material=spool["material"],
@@ -65,6 +69,10 @@ class JobTracker:
             }
             if ev["event"] == "failed":
                 rec["error_code"] = ev.get("error_code", "")
+            if filament_cost > 0:
+                rec["filament_cost"] = filament_cost
+            if self.kwh_price > 0 and self.printer_watts > 0 and dur > 0:     # electricity: average draw x time x price per kWh
+                rec["energy_cost"] = round(dur / 3600 * self.printer_watts / 1000 * self.kwh_price, 2)
             self.store.add_print(rec)
         self._send(ev)
         for extra in follow_ups:
@@ -73,3 +81,5 @@ class JobTracker:
     def _send(self, ev: dict[str, Any]) -> None:
         if self.notifier.enabled:
             asyncio.create_task(self.notifier.send(ev))
+        if self.ha is not None and self.ha.enabled:             # also fire it as a Home Assistant event (ad5x_monitor_<event>)
+            asyncio.create_task(self.ha.fire(ev))

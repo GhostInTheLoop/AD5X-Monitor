@@ -76,6 +76,8 @@ function jobTimes(st, active, prev) {
   else keep = { ...keep, elapsed: st.elapsed_s };
   return { start: keep.start, end: st.remaining_s != null ? now + st.remaining_s : null, keep };
 }
+// An amount of money in the currency chosen in the add-on options, e.g. "£3.20".
+const money = (v) => `${(state.cfg && state.cfg.currency) || ""}${Number(v).toFixed(2)}`;
 const fmtTemp = (t) => (t == null ? "–" : `${t.toFixed(0)}°`);
 const SAFE_COLOR = /^#[0-9a-fA-F]{3,8}$/;
 
@@ -695,7 +697,7 @@ function renderSpools() {
     list.append(h("li", { class: sp.archived ? "archived" : "" }, sw,
       h("div", { class: "spool-main" },
         h("div", { class: "name", text: spoolLabel(sp), title: spoolLabel(sp) }),
-        h("div", { class: "muted", text: [sp.brand && sp.name ? sp.brand : "", sp.material, sp.notes].filter(Boolean).join(" · ") }),
+        h("div", { class: "muted", text: [sp.brand && sp.name ? sp.brand : "", sp.material, sp.notes, sp.price > 0 ? money(sp.price) : ""].filter(Boolean).join(" · ") }),
         buyLink(sp),
         bar, h("div", { class: low ? "short" : "muted", text: `${Math.round(sp.remaining_g)} g of ${Math.round(sp.initial_g)} g${low ? " · running low" : ""}` })),
       sp.slot ? h("span", { class: "pill pill-busy", text: `Slot ${sp.slot}` }) : null,
@@ -707,7 +709,7 @@ function renderSpools() {
   }
   const box = $("spool-usage-box"), ul = $("usage-list"); ul.replaceChildren();
   box.hidden = !state.usage.length;
-  for (const u of state.usage.slice(0, 8)) ul.append(h("li", { text: `${new Date(u.t * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })} · ${u.label}: ${u.grams} g · ${u.file || "?"} (${u.result}${u.source === "estimate" ? ", printer estimate" : ""})` }));
+  for (const u of state.usage.slice(0, 8)) ul.append(h("li", { text: `${new Date(u.t * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })} · ${u.label}: ${u.grams} g${u.cost > 0 ? ` (${money(u.cost)})` : ""} · ${u.file || "?"} (${u.result}${u.source === "estimate" ? ", printer estimate" : ""})` }));
 }
 
 async function spoolAct(path, body, okMsg, method) {
@@ -724,14 +726,16 @@ async function editSpool(sp) {
   const init = f("init", { type: "number", min: "0", max: "10000", step: "1", value: sp ? String(sp.initial_g) : "1000" });
   const left = f("left", { type: "number", min: "0", max: "10000", step: "1", value: sp ? String(sp.remaining_g) : "1000" });
   const notes = f("notes", { type: "text", maxlength: "200", value: sp ? sp.notes : "" });
+  const price = f("price", { type: "number", min: "0", max: "100000", step: "0.01", value: sp && sp.price > 0 ? String(sp.price) : "", placeholder: "optional" });
   const url = f("url", { type: "url", maxlength: "300", value: sp ? sp.purchase_url || "" : "", placeholder: "https://… where you bought it (optional)", autocomplete: "off" });
   if (!sp) init.addEventListener("input", () => { left.value = init.value; });      // a new spool starts full
   const body = h("div", {},
     h("div", { class: "field-grid" }, h("span", { text: "Name" }), name, h("span", { text: "Brand" }), brand, h("span", { text: "Material" }), mat.el,
-      h("span", { text: "Color" }), col, h("span", { text: "Full spool (g)" }), init, h("span", { text: "Left now (g)" }), left, h("span", { text: "Bought at" }), url, h("span", { text: "Notes" }), notes));
+      h("span", { text: "Color" }), col, h("span", { text: "Full spool (g)" }), init, h("span", { text: "Left now (g)" }), left, h("span", { text: `Price paid${state.cfg && state.cfg.currency ? " (" + state.cfg.currency + ")" : ""}` }), price, h("span", { text: "Bought at" }), url, h("span", { text: "Notes" }), notes));
   if (!(await confirmDialog(sp ? "Edit spool" : "Add spool", body, "Save"))) return;
-  const data = { name: name.value, brand: brand.value, material: mat.get(), color: col.value, initial_g: parseFloat(init.value), remaining_g: parseFloat(left.value), notes: notes.value, purchase_url: url.value.trim() };
+  const data = { name: name.value, brand: brand.value, material: mat.get(), color: col.value, initial_g: parseFloat(init.value), remaining_g: parseFloat(left.value), notes: notes.value, purchase_url: url.value.trim(), price: price.value === "" ? 0 : parseFloat(price.value) };
   if (Number.isNaN(data.initial_g) || Number.isNaN(data.remaining_g)) return toast("Enter the weights in grams", true);
+  if (Number.isNaN(data.price)) return toast("Enter the price as a number", true);
   await spoolAct(sp ? `api/spools/${sp.id}` : "api/spools", data, sp ? "Spool updated" : "Spool added", sp ? "PUT" : undefined);
 }
 
@@ -768,8 +772,9 @@ $("spool-import-file").addEventListener("change", async (e) => {
 function needsNote(grams, slotId) {
   const sp = state.spools.find((x) => x.slot === slotId && !x.archived);
   if (!sp) return h("span", { class: "muted", text: "No spool is assigned to this slot." });
+  const cost = grams && sp.price > 0 && sp.initial_g > 0 ? grams * sp.price / sp.initial_g : 0;       // about what this colour will cost
   if (grams && sp.remaining_g < grams) return h("span", { class: "short", text: `Needs about ${grams.toFixed(1)} g but ${spoolLabel(sp)} has ${Math.round(sp.remaining_g)} g.` });
-  return h("span", { class: "muted", text: `${grams ? `Needs about ${grams.toFixed(1)} g · ` : ""}${spoolLabel(sp)} has ${Math.round(sp.remaining_g)} g.` });
+  return h("span", { class: "muted", text: `${grams ? `Needs about ${grams.toFixed(1)} g${cost > 0 ? ` (${money(cost)})` : ""} · ` : ""}${spoolLabel(sp)} has ${Math.round(sp.remaining_g)} g.` });
 }
 function needsBlock(items) {                      // items: [{ label, grams, select }]
   const box = h("div", { class: "needs", "aria-live": "polite" });
@@ -782,7 +787,7 @@ const RESULT_CLASS = { finished: "pill-on", cancelled: "pill-warn", failed: "pil
 async function loadHistory() {
   let data; try { data = await api("api/prints?limit=25"); } catch (_) { return; }
   const t = data.totals;
-  $("hist-summary").textContent = t.count ? `${t.count} print${t.count === 1 ? "" : "s"} · ${t.finished} finished · ${t.hours} h · ${t.filament_g} g filament (estimates)` : "No prints recorded yet.";
+  $("hist-summary").textContent = t.count ? `${t.count} print${t.count === 1 ? "" : "s"} · ${t.finished} finished · ${t.hours} h · ${t.filament_g} g filament${t.cost > 0 ? ` · ${money(t.cost)}` : ""} (estimates)` : "No prints recorded yet.";
   $("hist-clear").disabled = !t.count;
   const list = $("history"); list.replaceChildren();
   for (const r of data.items) {
@@ -791,7 +796,7 @@ async function loadHistory() {
       h("div", { class: "meta" }, h("div", { class: "name", text: r.file || "(unknown file)", title: r.file }),
         r.error_code ? h("div", { class: "muted", text: `error ${r.error_code}` }) : null),
       h("span", { class: "pill " + (RESULT_CLASS[r.result] || ""), text: r.result }),
-      h("span", { class: "stats", text: [fmtDur(r.duration_s), r.filament_g ? `${Number(r.filament_g).toFixed(1)} g` : null].filter(Boolean).join(" · ") })));
+      h("span", { class: "stats", text: [fmtDur(r.duration_s), r.filament_g ? `${Number(r.filament_g).toFixed(1)} g` : null, (r.filament_cost || 0) + (r.energy_cost || 0) > 0 ? money((r.filament_cost || 0) + (r.energy_cost || 0)) : null].filter(Boolean).join(" · ") })));
   }
 }
 $("hist-clear").addEventListener("click", async () => {

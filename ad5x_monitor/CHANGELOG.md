@@ -1,8 +1,20 @@
 # Changelog
 
-## 0.8.7
+## 0.10.1
 - The start and estimated end times are now small lines under **Elapsed** and **Remaining** ("Started 10:24",
   "Ends about 21:10") instead of two extra columns.
+
+## 0.10.0
+- **Cost per print.** Spools have a **Price paid**; each print is charged for the filament it used, fixed when the print
+  ends. Shown on history rows, in the history summary, in the Send dialog and in the usage list. Optional electricity cost
+  from the new options **Electricity price per kWh** and **Printer average power (W)**; new option **Currency symbol**.
+
+## 0.9.0
+- **Home Assistant sensors and events.** The printer is published as sensors (status, progress, file, layer, nozzle and bed
+  temperature, elapsed and remaining time, estimated end, the four filament slots, online/printing/problem/spool-low flags)
+  and every print alert is also fired as an event (`ad5x_monitor_finished` ...), so dashboards and automations work with no
+  extra setup. One-way only: nothing can be controlled from Home Assistant. Turn off with the new option **Home Assistant
+  sensors and events**. The add-on now asks for Home Assistant API access.
 
 ## 0.8.6
 - The Job card now shows when the print **started** and when it is **estimated to end** (with the weekday or date when it is

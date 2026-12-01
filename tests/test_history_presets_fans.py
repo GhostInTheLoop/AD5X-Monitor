@@ -102,7 +102,7 @@ def test_store_persists_history_and_prints_and_survives_corruption(tmp_path):
     with open(tmp_path / "prints.jsonl", "a") as fh:
         fh.write("{torn line\n")
     p = DataStore(tmp_path).prints()
-    assert [r["file"] for r in p["items"]][:2] == ["x", "p2.gcode"] and p["totals"] == {"count": 4, "finished": 3, "hours": 3.5, "filament_g": 35.0}
+    assert [r["file"] for r in p["items"]][:2] == ["x", "p2.gcode"] and p["totals"] == {"count": 4, "finished": 3, "hours": 3.5, "filament_g": 35.0, "cost": 0.0}
     assert oct((tmp_path / "prints.jsonl").stat().st_mode & 0o777) == "0o600" and oct((tmp_path / "history.json").stat().st_mode & 0o777) == "0o600"
     DataStore(tmp_path).clear_prints()
     assert DataStore(tmp_path).prints()["items"] == []

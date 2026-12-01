@@ -19,6 +19,7 @@ from urllib.parse import urlparse
 
 from .config import Settings
 from .events import Notifier
+from .hass import HomeAssistant
 from .jobs import JobTracker
 from .spools import SpoolStore
 from .store import DataStore, StorageHealth
@@ -92,7 +93,9 @@ class RealBackend:
         self._last_save = 0.0
         self._files_cache: list[dict[str, Any]] = []
         self._wake = asyncio.Event()
-        self._jobs = JobTracker(Notifier(settings.webhook_url), self._store, settings.cooled_below, settings.stall_minutes, spools=self.spools)
+        self._ha = HomeAssistant(settings.ha_token, settings.ha_api, spools=self.spools, low_g=settings.spool_low_g)
+        self._jobs = JobTracker(Notifier(settings.webhook_url), self._store, settings.cooled_below, settings.stall_minutes, spools=self.spools, ha=self._ha,
+                               kwh_price=settings.kwh_price, printer_watts=settings.printer_watts)
         self._link_up = False   # currently talking to the printer
         self._was_up = False    # has ever talked to the printer
         self._fails = 0
@@ -107,6 +110,7 @@ class RealBackend:
             self._task.cancel()
             await asyncio.gather(self._task, return_exceptions=True)
         self._store.save_history(list(self._history))
+        await self._ha.shutdown()
         await self._close_client()
 
     async def _close_client(self) -> None:
@@ -162,6 +166,7 @@ class RealBackend:
                 msg = self._scrub(str(err)) or err.__class__.__name__
                 self._on_failure(msg)
                 self._status = {**self._status, "connected": False, "error": msg}
+                self._ha.schedule(self._status)
                 await self._close_client()
                 if self._auto_host:
                     self.host = ""  # look for it again; the serial number keeps us on the right printer
@@ -170,6 +175,7 @@ class RealBackend:
 
     def _emit(self, st: dict[str, Any]) -> None:
         self._jobs.process(st)
+        self._ha.schedule(st)
 
     def _on_success(self, st: dict[str, Any]) -> None:
         """Log connection transitions once, instead of every poll."""
@@ -550,7 +556,9 @@ class MockBackend:
         self.health = StorageHealth(bool(settings.data_dir))
         self._store = DataStore(settings.data_dir or None, health=self.health)
         self.spools = SpoolStore(settings.data_dir or None, settings.spool_low_g, health=self.health)
-        self._jobs = JobTracker(Notifier(settings.webhook_url), self._store, settings.cooled_below, settings.stall_minutes, spools=self.spools)
+        self._ha = HomeAssistant(settings.ha_token, settings.ha_api, spools=self.spools, low_g=settings.spool_low_g)
+        self._jobs = JobTracker(Notifier(settings.webhook_url), self._store, settings.cooled_below, settings.stall_minutes, spools=self.spools, ha=self._ha,
+                               kwh_price=settings.kwh_price, printer_watts=settings.printer_watts)
         self.fans = {"cooling": 100, "chamber": 0}
         self._layer_cache: dict[str, int] = {}
         self.slots = [
@@ -578,6 +586,7 @@ class MockBackend:
             self._task.cancel()
             await asyncio.gather(self._task, return_exceptions=True)
         self._store.save_history(list(self._history))
+        await self._ha.shutdown()
 
     def prints(self, limit: int = 50) -> dict[str, Any]:
         return self._store.prints(limit)
@@ -604,6 +613,7 @@ class MockBackend:
             self._step(self.s.poll_seconds)
             st = self.status()
             self._jobs.process(st)
+            self._ha.schedule(st)
             t = st["temps"]
             self._history.append(
                 {"t": int(time.time()), "nozzle": t["nozzle"]["current"], "nozzle_target": t["nozzle"]["target"],
