@@ -64,6 +64,7 @@ const SAFE_COLOR = /^#[0-9a-fA-F]{3,8}$/;
 function confirmDialog(title, bodyNode, yesLabel, danger) {
   return new Promise((resolve) => {
     const dlg = $("confirm-dlg"), yes = $("confirm-yes");
+    yes.disabled = false;
     $("confirm-title").textContent = title;
     $("confirm-body").replaceChildren(bodyNode);
     yes.textContent = yesLabel || "Confirm";
@@ -511,8 +512,16 @@ async function sendFlow(info) {
     h("p", { class: "muted", text: "If printing starts, make sure the build plate is clear." }));
   const sync = () => { $("confirm-yes").textContent = go.checked ? "Send and print" : "Send to printer"; };
   go.addEventListener("change", sync);
-  const ok = forRunning ? await confirmDialog("Use for the 3D view", body, "Save 3D view")
-    : await confirmDialog("Send to printer", body, go.checked ? "Send and print" : "Send to printer");
+  let asked;
+  if (forRunning) {
+    const note = h("p", { class: "muted", text: "Building the 3D view… this can take a minute or two." });
+    body.append(note);
+    asked = confirmDialog("Use for the 3D view", body, "Save 3D view");
+    watchDrawing(info.id, $("confirm-yes"), note);                      // the button stays greyed out until the drawing exists
+  } else {
+    asked = confirmDialog("Send to printer", body, go.checked ? "Send and print" : "Send to printer");
+  }
+  const ok = await asked;
   if (!ok) { api(`api/uploads/${info.id}`, undefined, "DELETE").catch(() => {}); return; }
   const mapping = {}; for (const [tool, sel] of picks) mapping[tool] = parseInt(sel.value, 10);
   if (forRunning) {
@@ -527,6 +536,20 @@ async function sendFlow(info) {
   try { await api(`api/uploads/${info.id}/send`, { start: go.checked, leveling: level.checked, confirm: true, mapping }); toast(go.checked ? "Print started" : "File sent"); refreshSoon(); loadFiles(); }
   catch (e) { if (e.status !== 401) toast(e.message, true); }
   finally { status.hidden = true; }
+}
+
+// Grey out the dialog's confirm button until the drawing of an upload has been built.
+async function watchDrawing(id, button, note) {
+  button.disabled = true;
+  const dlg = $("confirm-dlg");
+  while (dlg.open) {
+    let d;
+    try { d = await api(`api/uploads/${id}/drawing`); } catch (_) { return; }
+    if (!dlg.open) return;
+    if (d.state === "ready") { button.disabled = false; note.textContent = "The 3D view is ready."; return; }
+    if (d.state === "failed") { note.textContent = "A 3D view could not be built for this file."; return; }
+    await new Promise((r) => setTimeout(r, 2000));
+  }
 }
 
 const fmtBytes = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);

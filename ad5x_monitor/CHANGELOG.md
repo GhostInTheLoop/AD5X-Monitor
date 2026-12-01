@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.5
+- The **Save 3D view** button is greyed out while the drawing is still being built ("Building the 3D view…") and turns on
+  when it is ready (or says it could not be built).
+
 ## 0.8.4
 - **3D view for a print that is already running:** upload the same file that is printing and the review dialog offers
   **Save 3D view**. Nothing is sent to the printer; the drawing is saved so the Job card can show it.

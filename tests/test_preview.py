@@ -265,3 +265,34 @@ def test_the_drawing_can_be_attached_to_the_job_that_is_already_printing():
 def test_the_dialog_offers_the_running_file_a_3d_view_instead_of_sending():
     js = (Path(__file__).parent.parent / "ad5x_monitor/ffdash/static/app.js").read_text()
     assert "attach-drawing" in js and "forRunning" in js and "Nothing will be sent" in js
+
+
+def test_the_upload_reports_whether_its_drawing_is_ready(monkeypatch):
+    import ffdash.uploads as uploads_mod
+
+    real = uploads_mod.build_preview
+    monkeypatch.setattr(uploads_mod, "build_preview", lambda path, colors: (time.sleep(0.5), real(path, colors))[1])
+    c, b, _ = client()
+    with c:
+        info = c.put("/api/uploads", params={"name": "a.gcode"}, content=cube(layers=2).encode(), headers=H).json()
+        assert c.get(f"/api/uploads/{info['id']}/drawing").json() == {"state": "building"}
+        for _ in range(100):
+            state = c.get(f"/api/uploads/{info['id']}/drawing").json()["state"]
+            if state != "building":
+                break
+            time.sleep(0.05)
+        assert state == "ready"
+        assert c.get("/api/uploads/zzzzzzzzzz/drawing").status_code == 404
+        monkeypatch.setattr(uploads_mod, "build_preview", lambda path, colors: None)
+        bad = c.put("/api/uploads", params={"name": "b.gcode"}, content=b"G1 X1\n", headers=H).json()
+        for _ in range(100):
+            state = c.get(f"/api/uploads/{bad['id']}/drawing").json()["state"]
+            if state != "building":
+                break
+            time.sleep(0.05)
+        assert state == "failed"
+
+
+def test_the_dialog_keeps_the_save_button_off_until_the_drawing_is_ready():
+    js = (Path(__file__).parent.parent / "ad5x_monitor/ffdash/static/app.js").read_text()
+    assert "watchDrawing" in js and "button.disabled = true" in js and 'd.state === "ready"' in js and "yes.disabled = false" in js
