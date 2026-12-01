@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.2
+- The **Currency symbol** now defaults to `£` (it was `$`). If you already installed an earlier version, the option keeps the
+  value you had: change it under **Configuration** if prices still show `$`.
+
 ## 0.10.1
 - The start and estimated end times are now small lines under **Elapsed** and **Remaining** ("Started 10:24",
   "Ends about 21:10") instead of two extra columns.
