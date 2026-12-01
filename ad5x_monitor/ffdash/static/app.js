@@ -433,14 +433,30 @@ function drawChart(hist) {
 }
 
 // ------------------------------------------------------------ camera
+const camera = { failed: false };           // set when the picture would not load, so that it is not retried every two seconds
 function setupCamera(st) {
   const card = $("card-cam"), img = $("cam");
   card.hidden = !st.caps.camera;
-  const want = st.caps.camera && !document.hidden;
+  const want = st.caps.camera && !document.hidden && !camera.failed;
   if (want && !img.getAttribute("src")) img.src = "api/camera";
   if (!want && img.getAttribute("src")) img.removeAttribute("src"); // frees the proxy slot
 }
 document.addEventListener("visibilitychange", () => { if (state.status) setupCamera(state.status); });
+$("cam").addEventListener("error", async () => {
+  camera.failed = true;
+  $("cam").removeAttribute("src"); $("cam").hidden = true;
+  let reason = "The camera could not be opened.";
+  try {
+    const r = await api("api/camera/check");
+    reason = r.ok ? "The camera stopped sending a picture." : (r.reason || reason);
+  } catch (_) { /* keep the general message */ }
+  $("cam-msg-text").textContent = reason;
+  $("cam-msg").hidden = false;
+});
+$("cam-retry").addEventListener("click", () => {
+  camera.failed = false; $("cam-msg").hidden = true; $("cam").hidden = false;
+  if (state.status) setupCamera(state.status);
+});
 
 // ------------------------------------------------------------ files
 // Experimental (needs the add-on option): ask the printer to delete a file, then trust only the printer's own file list.

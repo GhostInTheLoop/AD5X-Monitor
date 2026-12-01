@@ -247,7 +247,7 @@ class RealBackend:
                 return url
         except ValueError:
             pass
-        return default if url else ""
+        return default if (url or getattr(info, "has_camera", False)) else ""      # a printer that has a camera but gives no address: the usual one
 
     def _record(self, st: dict[str, Any]) -> None:
         t = st["temps"]
@@ -758,7 +758,7 @@ class MockBackend:
             "filament": {"type": "PLA", "weight_g": 9.1},
             "station": {"current_slot": 1, "loading_slot": 0, "slots": self.slots},
             "lifetime": {"print_time": "412h:30m", "filament_m": 9120.5}, "disk_free": "5.31",
-            "caps": {"ad5x": True, "creator5": False, "camera": False, "pro": False},
+            "caps": {"ad5x": True, "creator5": False, "camera": bool(self.camera_url), "pro": False},
         }
 
     def history(self) -> list[dict[str, Any]]:
