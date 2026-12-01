@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.6
+- The Job card now shows when the print **started** and when it is **estimated to end** (with the weekday or date when it is
+  not today). The start is worked out from the elapsed time and kept for the whole job, so pausing does not move it.
+
 ## 0.8.5
 - The **Save 3D view** button is greyed out while the drawing is still being built ("Building the 3D view…") and turns on
   when it is ready (or says it could not be built).

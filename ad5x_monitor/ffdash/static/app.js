@@ -57,6 +57,25 @@ const fmtDur = (s) => {
   const hh = Math.floor(s / 3600), mm = Math.floor((s % 3600) / 60);
   return hh ? `${hh}h ${String(mm).padStart(2, "0")}m` : `${mm}m ${String(s % 60).padStart(2, "0")}s`;
 };
+// A wall-clock time like "14:05", with the weekday when it is not today ("Wed 21:30") and the date when it is further away.
+const fmtClock = (ts, now = new Date()) => {
+  if (ts == null || !isFinite(ts)) return "–";
+  const d = new Date(ts * 1000), time = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  if (d.toDateString() === now.toDateString()) return time;
+  const days = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - new Date(now.getFullYear(), now.getMonth(), now.getDate())) / 86400000);
+  if (Math.abs(days) < 6) return `${d.toLocaleDateString([], { weekday: "short" })} ${time}`;
+  return `${d.toLocaleDateString([], { day: "numeric", month: "short" })} ${time}`;
+};
+
+// Start = (printer time now) - elapsed, kept for the whole job so that a pause does not make it drift; end = now + remaining.
+function jobTimes(st, active, prev) {
+  if (!active || st.elapsed_s == null) return { start: null, end: null, keep: null };
+  const now = st.updated_at || Math.floor(Date.now() / 1000);
+  let keep = prev;
+  if (!keep || keep.file !== st.file || st.elapsed_s + 5 < keep.elapsed) keep = { file: st.file, start: now - st.elapsed_s, elapsed: st.elapsed_s };
+  else keep = { ...keep, elapsed: st.elapsed_s };
+  return { start: keep.start, end: st.remaining_s != null ? now + st.remaining_s : null, keep };
+}
 const fmtTemp = (t) => (t == null ? "–" : `${t.toFixed(0)}°`);
 const SAFE_COLOR = /^#[0-9a-fA-F]{3,8}$/;
 
@@ -141,6 +160,10 @@ function render(st) {
   $("s-layer").textContent = st.total_layers ? `${st.layer} / ${st.total_layers}` : "–";
   $("s-elapsed").textContent = active ? fmtDur(st.elapsed_s) : "–";
   $("s-remaining").textContent = st.remaining_s != null ? fmtDur(st.remaining_s) : "–";
+  const jt = jobTimes(st, active, state.jobStart);
+  state.jobStart = jt.keep;
+  $("s-start").textContent = fmtClock(jt.start);
+  $("s-end").textContent = fmtClock(jt.end);
   $("b-pause").disabled = st.state !== "printing";
   $("b-resume").disabled = st.state !== "paused";
   $("b-cancel").disabled = !active;
