@@ -29,6 +29,9 @@ configuration:
   slicer_url:
     name: Slicer web address (optional)
     description: Address of your slicer's web page, for example https://homeassistant.local:3001 for the OrcaSlicer add-on. Adds an "Open OrcaSlicer" link.
+  ha_entities:
+    name: Home Assistant sensors and events
+    description: Publish the printer as sensors (sensor.ad5x_status, sensor.ad5x_progress ...) and fire an event for every alert (ad5x_monitor_finished ...) so you can use them in dashboards and automations. Nothing can be controlled through this.
   read_only:
     name: Read-only
     description: Turn off every control (pause, cancel, temperatures, start print) and only monitor.

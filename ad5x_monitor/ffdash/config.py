@@ -59,6 +59,8 @@ class Settings:
     slicer_dir: str = ""
     # Address of your slicer's web page (e.g. the OrcaSlicer add-on), shown as an "Open OrcaSlicer" link. Empty = no link.
     slicer_url: str = ""
+    ha_token: str = field(default="", repr=False)     # Supervisor token: lets the add-on publish entities to Home Assistant
+    ha_api: str = "http://supervisor/core/api"
     cooled_below: int = 40        # "bed cooled" alert: bed temperature (C) the bed must drop below after a print
     stall_minutes: int = 20       # "stalled" alert: minutes without progress while printing
     spool_low_g: int = 50         # "spool_low" alert: remaining grams at or below which a spool counts as low (0 = off)
@@ -95,6 +97,8 @@ class Settings:
             max_upload_mb=max(1, min(2000, int(e.get("FF_MAX_UPLOAD_MB", "250")))),
             slicer_dir=e.get("FF_SLICER_DIR", "").strip(),
             slicer_url=e.get("FF_SLICER_URL", "").strip(),
+            ha_token=e.get("FF_HA_TOKEN", "").strip(),
+            ha_api=e.get("FF_HA_API", "http://supervisor/core/api").strip(),
             data_dir=e.get("FF_DATA_DIR", "").strip(),
             cooled_below=max(25, min(80, int(e.get("FF_COOLED_BELOW", "40")))),
             stall_minutes=max(5, min(240, int(e.get("FF_STALL_MINUTES", "20")))),
@@ -122,6 +126,12 @@ class Settings:
             u = urlparse(self.slicer_url)
             if u.scheme not in ("http", "https") or not u.hostname or u.username or u.password or " " in self.slicer_url or len(self.slicer_url) > 300:
                 raise ConfigError("The slicer address must be an http:// or https:// link without a user name or password")
+        if self.ha_token:
+            from urllib.parse import urlparse
+
+            u = urlparse(self.ha_api)
+            if u.scheme not in ("http", "https") or not u.hostname or u.username or u.password or " " in self.ha_api:
+                raise ConfigError("The Home Assistant API address must be an http(s) URL without a user name or password")
         from .events import validate_webhook_url
 
         try:

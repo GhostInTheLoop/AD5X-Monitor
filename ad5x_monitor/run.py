@@ -33,6 +33,8 @@ def env_from_options(opts: dict) -> dict[str, str]:
         "FF_SLICER_URL": str(opts.get("slicer_url", "") or "").strip(),
         "FF_SLICER_DIR": str(opts.get("slicer_folder", "/share/orcaslicer") or "").strip(),
         "FF_WEBHOOK_URL": webhook_url(opts),
+        # Entities and events in Home Assistant: needs the Supervisor token that Home Assistant gives every add-on.
+        "FF_HA_TOKEN": (os.environ.get("SUPERVISOR_TOKEN", "") if opts.get("ha_entities", True) else ""),
         "FF_COOLED_BELOW": str(opts.get("cooled_below_c", 40)),
         "FF_STALL_MINUTES": str(opts.get("stall_minutes", 20)),
         "FF_SPOOL_LOW_G": str(opts.get("spool_low_g", 50)),

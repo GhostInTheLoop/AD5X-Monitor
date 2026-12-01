@@ -1,5 +1,5 @@
 name: AD5X Monitor
-version: "0.8.6"
+version: "0.9.0"
 slug: ad5x_monitor
 description: Monitor and manage a FlashForge AD5X from the Home Assistant sidebar
 url: https://github.com/GhostInTheLoop/AD5X-Monitor
@@ -21,6 +21,8 @@ ingress_port: 8787
 ingress_stream: true
 panel_icon: mdi:printer-3d-nozzle
 panel_title: AD5X
+# Lets the add-on publish the printer as sensors and fire job events in Home Assistant (nothing can be controlled this way).
+homeassistant_api: true
 # The panel can cancel prints and heat the nozzle, so only HA administrators see it.
 panel_admin: true
 options:
@@ -34,6 +36,7 @@ options:
   cooled_below_c: 40
   stall_minutes: 20
   spool_low_g: 50
+  ha_entities: true
   read_only: false
   poll_seconds: 5
   max_nozzle: 280
@@ -49,6 +52,7 @@ schema:
   cooled_below_c: int(25,80)
   stall_minutes: int(5,240)
   spool_low_g: int(0,500)
+  ha_entities: bool
   read_only: bool
   poll_seconds: int(2,60)
   max_nozzle: int(150,350)

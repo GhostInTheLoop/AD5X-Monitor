@@ -14,8 +14,8 @@ END_RESULT = {"finished": "finished", "cancelled": "cancelled", "failed": "faile
 
 class JobTracker:
     def __init__(self, notifier: Notifier, store: DataStore, cooled_below: float = 40.0, stall_minutes: float = 20.0,
-                 offline_after: float = 120.0, spools: SpoolStore | None = None) -> None:
-        self.spools = spools
+                 offline_after: float = 120.0, spools: SpoolStore | None = None, ha: Any = None) -> None:
+        self.spools, self.ha = spools, ha
         self.events = JobEvents(cooled_below, stall_minutes)
         self.notifier, self.store, self.offline_after = notifier, store, offline_after
         self.lost_since: float | None = None
@@ -73,3 +73,5 @@ class JobTracker:
     def _send(self, ev: dict[str, Any]) -> None:
         if self.notifier.enabled:
             asyncio.create_task(self.notifier.send(ev))
+        if self.ha is not None and self.ha.enabled:             # also fire it as a Home Assistant event (ad5x_monitor_<event>)
+            asyncio.create_task(self.ha.fire(ev))
