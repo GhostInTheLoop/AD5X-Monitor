@@ -482,7 +482,9 @@ async function sendFlow(info) {
   const st = state.status, status = $("upload-status");
   const slots = (st.station && st.station.slots) || [];
   const body = h("div", {}, h("p", {}, h("strong", { text: info.name })));
-  if (!IDLE.includes(st.state)) body.append(h("p", { class: "muted", text: "The printer is busy, so this file can be reviewed now but not sent until the current job has finished." }));
+  const forRunning = !IDLE.includes(st.state) && !!st.file && info.name === st.file;     // the very file that is printing now
+  if (forRunning) body.append(h("p", { class: "muted", text: "This is the file being printed. Nothing will be sent: its drawing is saved so the Job card can show the 3D view." }));
+  else if (!IDLE.includes(st.state)) body.append(h("p", { class: "muted", text: "The printer is busy, so this file can be reviewed now but not sent until the current job has finished." }));
   if (info.has_preview) body.append(h("img", { class: "upload-preview", alt: "Preview of the sliced model", src: `api/uploads/${info.id}/preview` }));
   const facts = [fmtBytes(info.size), info.estimated_time_s ? fmtDur(info.estimated_time_s) : null, info.weight_g ? `${Number(info.weight_g).toFixed(1)} g` : null, info.layers ? `${info.layers} layers` : null].filter(Boolean);
   body.append(h("div", { class: "info-line muted", text: facts.join(" · ") }));
@@ -504,14 +506,23 @@ async function sendFlow(info) {
   }
   const level = h("input", { type: "checkbox", checked: true });
   const go = h("input", { type: "checkbox", checked: true });
-  body.append(h("label", { class: "switch" }, level, h("span", { text: "Level bed before printing" })),
+  if (!forRunning) body.append(h("label", { class: "switch" }, level, h("span", { text: "Level bed before printing" })),
     h("label", { class: "switch" }, go, h("span", { text: "Start printing right after sending" })),
     h("p", { class: "muted", text: "If printing starts, make sure the build plate is clear." }));
   const sync = () => { $("confirm-yes").textContent = go.checked ? "Send and print" : "Send to printer"; };
   go.addEventListener("change", sync);
-  const ok = await confirmDialog("Send to printer", body, go.checked ? "Send and print" : "Send to printer");
+  const ok = forRunning ? await confirmDialog("Use for the 3D view", body, "Save 3D view")
+    : await confirmDialog("Send to printer", body, go.checked ? "Send and print" : "Send to printer");
   if (!ok) { api(`api/uploads/${info.id}`, undefined, "DELETE").catch(() => {}); return; }
   const mapping = {}; for (const [tool, sel] of picks) mapping[tool] = parseInt(sel.value, 10);
+  if (forRunning) {
+    try {
+      const r = await api(`api/uploads/${info.id}/attach-drawing`, { mapping });
+      toast(r.ready ? "3D view saved" : "Building the 3D view; it will appear in a minute");
+      refreshSoon();
+    } catch (e) { if (e.status !== 401) toast(e.message, true); }
+    return;
+  }
   status.hidden = false; status.textContent = "Sending to the printer…";
   try { await api(`api/uploads/${info.id}/send`, { start: go.checked, leveling: level.checked, confirm: true, mapping }); toast(go.checked ? "Print started" : "File sent"); refreshSoon(); loadFiles(); }
   catch (e) { if (e.status !== 401) toast(e.message, true); }

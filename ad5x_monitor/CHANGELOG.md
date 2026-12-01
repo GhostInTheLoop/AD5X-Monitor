@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.4
+- **3D view for a print that is already running:** upload the same file that is printing and the review dialog offers
+  **Save 3D view**. Nothing is sent to the printer; the drawing is saved so the Job card can show it.
+
 ## 0.8.3
 - **Fixed: no 3D view for big prints.** Building the drawing of a large file takes longer than the 25 seconds Send used to
   wait, and the drawing was then silently dropped. Send now returns at once, the drawing is finished in the background and
