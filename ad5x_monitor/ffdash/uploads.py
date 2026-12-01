@@ -103,15 +103,15 @@ class UploadStore:
             return None
 
     @staticmethod
-    def _log_preview(name: str, info: dict[str, Any], fut: "asyncio.Future[dict[str, Any] | None]") -> None:
+    def _log_preview(name: str, info: dict[str, Any], fut: "asyncio.Future[dict[str, Any] | None]", seconds: float = 0.0) -> None:
         """So the log shows, at upload time, whether a drawing of the toolpath could be built (and how many layers)."""
         if fut.cancelled():
             return
         data = None if fut.exception() else fut.result()
         if data:
-            log.info("Built the 3D drawing for %r: %s layers (file says %s)", name, data.get("layer_count"), info.get("layers") or "unknown")
+            log.info("Built the 3D drawing for %r in %.0f s: %s layers (file says %s)", name, seconds, data.get("layer_count"), info.get("layers") or "unknown")
         else:
-            log.info("Could not build a 3D drawing for %r", name)
+            log.info("Could not build a 3D drawing for %r (after %.0f s)", name, seconds)
 
     @property
     def root(self) -> Path:
@@ -136,6 +136,18 @@ class UploadStore:
             item.preview_task.cancel()
         if re.fullmatch(r"[A-Za-z0-9_-]{8,64}", uid or ""):  # ids we mint look like this; never build paths from anything else
             shutil.rmtree(self.root / uid, ignore_errors=True)
+
+    def release(self, uid: str) -> "Upload | None":
+        """After a send: forget the upload, but keep its files until the drawing has finished being read from them."""
+        item = self.items.pop(uid, None)
+        if item is None or not re.fullmatch(r"[A-Za-z0-9_-]{8,64}", uid or ""):
+            return item
+        folder = self.root / uid
+        if item.preview_task is None or item.preview_task.done():
+            shutil.rmtree(folder, ignore_errors=True)
+        else:
+            item.preview_task.add_done_callback(lambda _f, f=folder: shutil.rmtree(f, ignore_errors=True))
+        return item
 
     def close(self) -> None:
         if self._root is not None:
@@ -169,6 +181,7 @@ class UploadStore:
             raise
         item = Upload(uid, name, path, size, info=info, thumb=thumb)
         item.preview_task = asyncio.ensure_future(asyncio.to_thread(self._preview, path, info))
-        item.preview_task.add_done_callback(lambda fut, n=name: self._log_preview(n, info, fut))
+        started = time.monotonic()
+        item.preview_task.add_done_callback(lambda fut, n=name: self._log_preview(n, info, fut, time.monotonic() - started))
         self.items[uid] = item
         return item

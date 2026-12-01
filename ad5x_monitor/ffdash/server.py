@@ -27,6 +27,7 @@ from .toolpath import pack
 from .uploads import UploadError, UploadStore
 
 log = logging.getLogger("ffdash")
+DRAWING_WAIT_S = 5.0    # how long a send waits for the drawing before finishing it in the background
 audit = logging.getLogger("ffdash.audit")
 STATIC = Path(__file__).parent / "static"
 COOKIE = "ffdash_session"
@@ -144,12 +145,16 @@ def create_app(settings: Settings, backend: Backend | None = None) -> FastAPI:
     slicer = SlicerFolder(settings.slicer_dir, settings.max_upload_mb * 1024 * 1024)
     presets = {n: (min(t, settings.max_nozzle), min(b, settings.max_bed)) for n, (t, b) in PRESETS.items()}
 
+    drawing_tasks: set[asyncio.Future] = set()      # drawings still being finished after a send
+
     @asynccontextmanager
     async def lifespan(_: FastAPI):
         await backend.start()
         try:
             yield
         finally:
+            for t in list(drawing_tasks):
+                t.cancel()
             await backend.stop()
             store.close()
 
@@ -530,9 +535,11 @@ def create_app(settings: Settings, backend: Backend | None = None) -> FastAPI:
         if item.preview_task is None:
             return
         try:
-            data = await asyncio.wait_for(asyncio.shield(item.preview_task), 25)
-        except Exception as err:  # timed out or failed: simply no drawing
-            log.info("No 3D drawing saved for %r: %s", item.name, "took too long" if isinstance(err, asyncio.TimeoutError) else err.__class__.__name__)
+            data = await asyncio.shield(item.preview_task)       # a big file can take a while: wait as long as it needs
+        except asyncio.CancelledError:
+            return
+        except Exception as err:  # failed: simply no drawing
+            log.info("No 3D drawing saved for %r: %s", item.name, err.__class__.__name__)
             return
         if not data:
             log.info("No 3D drawing saved for %r: the file's toolpath could not be drawn", item.name)
@@ -572,8 +579,11 @@ def create_app(settings: Settings, backend: Backend | None = None) -> FastAPI:
         except HTTPException:
             backend.spools.plan = None
             raise
-        await keep_model_preview(item, body.mapping)
-        store.discard(uid)
+        task = asyncio.ensure_future(keep_model_preview(item, body.mapping))
+        drawing_tasks.add(task)
+        task.add_done_callback(drawing_tasks.discard)
+        await asyncio.wait({task}, timeout=DRAWING_WAIT_S)    # normally instant; a huge file finishes in the background
+        store.release(uid)
         return result
 
     @app.delete("/api/uploads/{uid}")

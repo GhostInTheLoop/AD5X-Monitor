@@ -23,7 +23,7 @@ from typing import Any, Iterable, Iterator
 MAX_BYTES = 80 * 1024 * 1024      # larger G-code is not previewed
 MAX_POINTS = 250_000
 MAX_LAYERS = 4000
-MAX_SECONDS = 60.0
+MAX_SECONDS = 240.0
 _WORD = re.compile(r"([XYZEIJ])\s*(-?(?:\d+\.?\d*|\.\d+))", re.I)
 _TOOL = re.compile(r"^T(\d+)$", re.I)
 DEFAULT_COLORS = ["#3B82F6", "#EF4444", "#22C55E", "#EAB308"]
