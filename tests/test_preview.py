@@ -296,3 +296,12 @@ def test_the_upload_reports_whether_its_drawing_is_ready(monkeypatch):
 def test_the_dialog_keeps_the_save_button_off_until_the_drawing_is_ready():
     js = (Path(__file__).parent.parent / "ad5x_monitor/ffdash/static/app.js").read_text()
     assert "watchDrawing" in js and "button.disabled = true" in js and 'd.state === "ready"' in js and "yes.disabled = false" in js
+
+
+def test_the_job_card_shows_start_and_estimated_end_times():
+    root = Path(__file__).parent.parent / "ad5x_monitor/ffdash/static"
+    js, html = (root / "app.js").read_text(), (root / "index.html").read_text()
+    assert 'id="s-start"' in html and 'id="s-end"' in html and "Ends (estimated)" in html
+    assert "function jobTimes" in js and "const fmtClock" in js and 'fmtClock(jt.start)' in js and 'fmtClock(jt.end)' in js
+    assert "now - st.elapsed_s" in js and "now + st.remaining_s" in js           # start = now - elapsed, end = now + remaining
+    assert "keep.file !== st.file" in js                                          # a new job restarts the estimate
