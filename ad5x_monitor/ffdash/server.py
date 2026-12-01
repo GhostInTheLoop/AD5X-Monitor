@@ -239,6 +239,7 @@ def create_app(settings: Settings, backend: Backend | None = None) -> FastAPI:
             "read_only": settings.read_only,
             "storage": backend.health.snapshot(),
             "slicer_url": settings.slicer_url,
+            "currency": settings.currency,
             "limits": {"nozzle": settings.max_nozzle, "bed": settings.max_bed, "speed": [settings.min_speed, settings.max_speed], "upload_mb": settings.max_upload_mb},
             "presets": {n: {"nozzle": t, "bed": b} for n, (t, b) in presets.items()},
         }

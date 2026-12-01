@@ -46,7 +46,8 @@ _COLOR = re.compile(r"^#[0-9A-Fa-f]{6}$")
 _MATERIAL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 +._-]{0,15}$")
 _ID = re.compile(r"^[0-9a-f]{8}$")
 _CTRL = re.compile(r"[\x00-\x1f\x7f]")
-FIELDS = ("name", "brand", "material", "color", "initial_g", "remaining_g", "notes", "archived", "purchase_url")
+FIELDS = ("name", "brand", "material", "color", "initial_g", "remaining_g", "notes", "archived", "purchase_url", "price")
+MAX_PRICE = 100000.0
 
 
 class SpoolError(Exception):
@@ -93,6 +94,15 @@ def _grams(value: Any, field: str) -> float:
     return round(float(value), 1)
 
 
+def _money(value: Any) -> float:
+    """What a spool cost (in your own currency). Empty means unknown (0)."""
+    if value is None or value == "":
+        return 0.0
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value or not 0 <= value <= MAX_PRICE:
+        raise SpoolError("price must be a number from 0 to 100000")
+    return round(float(value), 2)
+
+
 def clean_fields(data: dict[str, Any], partial: bool) -> dict[str, Any]:
     """Validate and normalise the editable fields. Unknown keys are rejected, not ignored."""
     unknown = set(data) - set(FIELDS)
@@ -119,6 +129,8 @@ def clean_fields(data: dict[str, Any], partial: bool) -> dict[str, Any]:
     for k in ("initial_g", "remaining_g"):
         if k in data:
             out[k] = _grams(data[k], k)
+    if "price" in data:
+        out["price"] = _money(data["price"])
     if "archived" in data:
         if not isinstance(data["archived"], bool):
             raise SpoolError("archived must be true or false")
@@ -196,7 +208,7 @@ class SpoolStore:
                     continue
                 spool = {**clean_fields({k: raw[k] for k in FIELDS if k in raw}, partial=False)}
                 spool.setdefault("name", ""); spool.setdefault("brand", ""); spool.setdefault("notes", ""); spool.setdefault("purchase_url", "")
-                spool.setdefault("color", "#808080"); spool.setdefault("archived", False)
+                spool.setdefault("color", "#808080"); spool.setdefault("archived", False); spool.setdefault("price", 0.0)
                 spool["remaining_g"] = spool.get("remaining_g", spool["initial_g"])
                 slot = raw.get("slot")
                 spool.update(id=sid, slot=slot if isinstance(slot, int) and 1 <= slot <= 4 else None,
@@ -328,7 +340,7 @@ class SpoolStore:
             sid = secrets.token_hex(4)
             while sid in self.spools:
                 sid = secrets.token_hex(4)
-            spool = {"name": "", "brand": "", "notes": "", "purchase_url": "", "color": "#808080", "archived": False, **fields}
+            spool = {"name": "", "brand": "", "notes": "", "purchase_url": "", "color": "#808080", "archived": False, "price": 0.0, **fields}
             spool["remaining_g"] = min(fields.get("remaining_g", fields["initial_g"]), 10000)
             spool.update(id=sid, slot=None, low_sent=False, created=int(now or time.time()))
             spool["low_sent"] = self._is_low(spool)
@@ -455,7 +467,9 @@ class SpoolStore:
         if spool is None or grams <= 0:
             return None
         spool["remaining_g"] = round(max(0.0, spool["remaining_g"] - grams), 1)
-        rec = {"t": now, "spool_id": spool["id"], "slot": slot, "grams": grams, "file": file, "result": result, "source": source,
+        # What this usage cost, fixed now so that editing the price later does not rewrite the past.
+        cost = round(grams * spool.get("price", 0.0) / spool["initial_g"], 2) if spool.get("price", 0) > 0 and spool["initial_g"] > 0 else 0.0
+        rec = {"t": now, "spool_id": spool["id"], "slot": slot, "grams": grams, "file": file, "result": result, "source": source, "cost": cost,
                "label": (spool["name"] or f"{spool['brand']} {spool['material']}").strip()}
         self.usage.append(rec)
         del self.usage[:-MAX_USAGE]

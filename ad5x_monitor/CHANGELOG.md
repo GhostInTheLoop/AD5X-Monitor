@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.0
+- **Cost per print.** Spools have a **Price paid**; each print is charged for the filament it used, fixed when the print
+  ends. Shown on history rows, in the history summary, in the Send dialog and in the usage list. Optional electricity cost
+  from the new options **Electricity price per kWh** and **Printer average power (W)**; new option **Currency symbol**.
+
 ## 0.9.0
 - **Home Assistant sensors and events.** The printer is published as sensors (status, progress, file, layer, nozzle and bed
   temperature, elapsed and remaining time, estimated end, the four filament slots, online/printing/problem/spool-low flags)

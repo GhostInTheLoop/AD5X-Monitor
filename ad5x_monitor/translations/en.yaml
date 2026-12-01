@@ -32,6 +32,15 @@ configuration:
   ha_entities:
     name: Home Assistant sensors and events
     description: Publish the printer as sensors (sensor.ad5x_status, sensor.ad5x_progress ...) and fire an event for every alert (ad5x_monitor_finished ...) so you can use them in dashboards and automations. Nothing can be controlled through this.
+  currency:
+    name: Currency symbol
+    description: Shown in front of costs, for example $, £ or EUR (up to 4 characters).
+  electricity_price:
+    name: Electricity price per kWh
+    description: What one kWh costs you. Used with the average power below to add an electricity cost to each print. 0 leaves electricity out.
+  printer_watts:
+    name: Printer average power (W)
+    description: The printer's average power draw while printing (a smart plug with power monitoring will tell you; about 100-150 W is typical for a small printer). 0 leaves electricity out.
   read_only:
     name: Read-only
     description: Turn off every control (pause, cancel, temperatures, start print) and only monitor.
