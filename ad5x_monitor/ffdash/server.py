@@ -534,6 +534,18 @@ def create_app(settings: Settings, backend: Backend | None = None) -> FastAPI:
             raise HTTPException(404, "No preview")
         return Response(item.thumb, media_type="image/png")
 
+    @app.get("/api/uploads/{uid}/drawing")
+    async def upload_drawing(uid: str):
+        """Has the 3D drawing of this upload been built yet? ("building", "ready" or "failed")"""
+        item = store.get(uid)
+        if item is None:
+            raise HTTPException(404, "Upload expired or unknown")
+        task = item.preview_task
+        if task is not None and not task.done():
+            return {"state": "building"}
+        ok = task is not None and not task.cancelled() and task.exception() is None and bool(task.result())
+        return {"state": "ready" if ok else "failed"}
+
     async def keep_model_preview(item, mapping: dict[int, int]) -> None:
         """Save the drawing of the toolpath so the job card can show what has been printed so far."""
         if item.preview_task is None:
