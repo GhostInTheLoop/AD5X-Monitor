@@ -31,6 +31,7 @@ def test_manifest_is_consistent_and_safe_by_default():
     assert cfg["schema"]["password"] == "password" and cfg["options"]["password"] == ""      # no default password
     assert "privileged" not in cfg and "host_network" not in cfg and "devices" not in cfg    # no extra privileges
     tr = yaml.safe_load((ADDON / "translations/en.yaml").read_text())
+    assert "# % + = -" in tr["configuration"]["password"]["description"]          # a ' #' in unquoted YAML silently cuts the text off
     assert set(tr["configuration"]) == {"username", "password"} and "3001/tcp" in tr["network"]
 
 
@@ -94,6 +95,10 @@ def test_a_good_start_passes_the_login_to_the_image_prepares_the_folder_and_hide
 def test_weak_or_dangerous_passwords_never_start_the_slicer(tmp_path, password):
     proc, started, share, config = run_entry(tmp_path, {"username": "orca", "password": password})
     assert proc.returncode == 1 and "Password" in proc.stderr
+    if password and len(password) >= 8 and len(password) <= 64:
+        assert "not allowed" in proc.stderr                              # says which rule was broken
+    elif password:
+        assert "characters long" in proc.stderr
     assert started is None and not share.exists()                    # failed before doing anything
     assert password.strip() == "" or password not in proc.stdout + proc.stderr
 

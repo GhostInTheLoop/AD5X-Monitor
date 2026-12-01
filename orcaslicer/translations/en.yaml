@@ -4,6 +4,6 @@ configuration:
     description: User name for the slicer's web page.
   password:
     name: Password
-    description: Required. 8-64 characters using letters, digits and . _ @ # % + = -. The slicer will not start without it.
+    description: "Required. 8-64 characters: letters, digits and these symbols only: . _ @ # % + = - (no spaces or other symbols such as ! $ &). The slicer will not start without it."
 network:
   3001/tcp: Web interface (HTTPS, password protected)

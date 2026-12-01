@@ -1,5 +1,5 @@
 name: OrcaSlicer
-version: "0.1.0"
+version: "0.1.1"
 slug: orcaslicer
 description: The OrcaSlicer slicer in your browser, saving sliced files where AD5X Monitor can pick them up
 url: https://github.com/GhostInTheLoop/AD5X-Monitor

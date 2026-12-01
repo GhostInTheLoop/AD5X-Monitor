@@ -38,8 +38,13 @@ PASSWORD="$(read_option password)" || fail "the add-on options are not valid JSO
 
 [[ "$USERNAME" =~ ^[A-Za-z0-9_.-]{1,32}$ ]] ||
     fail "Username: use 1-32 letters, digits, '.', '_' or '-'."
-[[ "$PASSWORD" =~ ^[A-Za-z0-9_.@#%+=-]{8,64}$ ]] ||
-    fail "Password: set one in the add-on options, 8-64 characters using letters, digits and . _ @ # % + = - (without it the slicer would be open to everyone on your network)."
+if [[ -z "$PASSWORD" ]]; then
+    fail "Password: set one in the add-on options (without it the slicer would be open to everyone on your network)."
+elif (( ${#PASSWORD} < 8 || ${#PASSWORD} > 64 )); then
+    fail "Password: it is ${#PASSWORD} characters long; use 8-64."
+elif [[ ! "$PASSWORD" =~ ^[A-Za-z0-9_.@#%+=-]+$ ]]; then
+    fail "Password: it contains a character that is not allowed. Use only letters, digits and . _ @ # % + = - (no spaces, quotes, ! \$ & and similar)."
+fi
 
 # These are the image's own settings for the password on its web page.
 export CUSTOM_USER="$USERNAME"
