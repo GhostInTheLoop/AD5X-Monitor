@@ -38,7 +38,8 @@ def env_from_options(opts: dict) -> dict[str, str]:
         "FF_RO_PASSWORD": str(opts.get("readonly_view_password", "") or ""),
         "FF_EXPERIMENTAL_DELETE": "1" if opts.get("experimental_delete") else "0",
         "FF_CURRENCY": str(opts.get("currency", "£") or "").strip(),
-        "FF_KWH_PRICE": str(opts.get("electricity_price", 0) or 0),
+        # The option is in pence/cents (29.9 for 29.9p); the app works in whole currency units (0.299).
+        "FF_KWH_PRICE": str(round(float(opts.get("electricity_price", 0) or 0) / 100, 6)),
         "FF_PRINTER_WATTS": str(opts.get("printer_watts", 0) or 0),
         # Entities and events in Home Assistant: needs the Supervisor token that Home Assistant gives every add-on.
         "FF_HA_TOKEN": (os.environ.get("SUPERVISOR_TOKEN", "") if opts.get("ha_entities", True) else ""),
