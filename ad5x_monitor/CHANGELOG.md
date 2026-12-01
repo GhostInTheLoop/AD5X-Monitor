@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.7
+- The start and estimated end times are now small lines under **Elapsed** and **Remaining** ("Started 10:24",
+  "Ends about 21:10") instead of two extra columns.
+
 ## 0.8.6
 - The Job card now shows when the print **started** and when it is **estimated to end** (with the weekday or date when it is
   not today). The start is worked out from the elapsed time and kept for the whole job, so pausing does not move it.
