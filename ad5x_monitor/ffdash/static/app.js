@@ -289,7 +289,12 @@ function renderMedia(st) {
   $("job-media").hidden = !st.file || (!usable && !state.thumbOK);
   $("view-switch").hidden = !usable;
   // Explain why there is no 3D view for a print that was not sent through Upload (only while it is running).
-  $("media-hint").hidden = usable || !state.thumbOK || !["heating", "calibrating", "printing", "paused", "pausing"].includes(st.state);
+  const running = ["heating", "calibrating", "printing", "paused", "pausing"].includes(st.state);
+  const mismatch = !usable && running && state.model.file === st.file && state.model.data && st.total_layers;
+  $("media-hint").textContent = mismatch
+    ? `A 3D drawing exists but has ${state.model.data.layer_count} layers and the printer reports ${st.total_layers}, so it is not shown.`
+    : "3D view is available for files sent with Upload.";
+  $("media-hint").hidden = usable || !state.thumbOK || !running;
   for (const b of $("view-switch").querySelectorAll("button")) {
     const on = b.dataset.view === view; b.classList.toggle("active", on); b.setAttribute("aria-pressed", String(on));
   }
