@@ -7,6 +7,7 @@ removed after sending, on discard, when they expire, and when the app stops.
 from __future__ import annotations
 
 import asyncio
+import logging
 import re
 import secrets
 import shutil
@@ -17,6 +18,8 @@ from pathlib import Path
 from typing import Any, AsyncIterator
 
 from .toolpath import PreviewError, build_preview
+
+log = logging.getLogger("ffdash.uploads")
 
 ALLOWED_EXT = {".gcode", ".3mf", ".gx"}
 _BAD = re.compile(r"[^A-Za-z0-9 ._()+-]")
@@ -99,6 +102,17 @@ class UploadStore:
         except Exception:  # never let a parsing surprise affect the upload itself
             return None
 
+    @staticmethod
+    def _log_preview(name: str, info: dict[str, Any], fut: "asyncio.Future[dict[str, Any] | None]") -> None:
+        """So the log shows, at upload time, whether a drawing of the toolpath could be built (and how many layers)."""
+        if fut.cancelled():
+            return
+        data = None if fut.exception() else fut.result()
+        if data:
+            log.info("Built the 3D drawing for %r: %s layers (file says %s)", name, data.get("layer_count"), info.get("layers") or "unknown")
+        else:
+            log.info("Could not build a 3D drawing for %r", name)
+
     @property
     def root(self) -> Path:
         """Created on first use, so an idle app leaves nothing on disk."""
@@ -155,5 +169,6 @@ class UploadStore:
             raise
         item = Upload(uid, name, path, size, info=info, thumb=thumb)
         item.preview_task = asyncio.ensure_future(asyncio.to_thread(self._preview, path, info))
+        item.preview_task.add_done_callback(lambda fut, n=name: self._log_preview(n, info, fut))
         self.items[uid] = item
         return item
