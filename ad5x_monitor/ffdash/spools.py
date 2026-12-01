@@ -176,7 +176,8 @@ class SpoolStore:
         return data if isinstance(data, dict) and isinstance(data.get("spools"), list) else None
 
     def _load(self) -> None:
-        assert self.path
+        if not self.path:
+            return
         data = self._read_valid(self.path)
         if data is None:
             existed = self.path.exists()

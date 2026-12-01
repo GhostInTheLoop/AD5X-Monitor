@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.17.1
+Security review fixes:
+- On a password-protected server (the read-only view), someone who was not logged in could read the settings (internal slicer
+  address, electricity price, limits). Before logging in, only what the login screen needs is now sent.
+- Logging out now ends the session on the server too; a copied login cookie no longer works after logout.
+- A request body larger than 4 MB (except a file upload) is refused before it is read, and a body of unknown length is
+  refused, so one request cannot fill the add-on's memory.
+- The failed-login counter can no longer grow without limit.
+- Files that were opened without being closed, and runtime checks written as `assert`, were tidied.
+
 ## 0.17.0
 - **Read-only view for a wall display (optional, off by default).** A second copy of the panel on port 8788 with every control
   switched off, protected by its own password (required, 8-128 characters), sharing the one printer connection. Choose a host
