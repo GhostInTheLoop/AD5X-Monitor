@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.19.0
+- **Not-enough-filament warning when you send or start a print.** The send and start dialogs already showed each colour's need next
+  to its spool. They now also add up colours that share a slot (each can look fine alone while the spool still runs out) and show a
+  clear "Not enough filament" line naming the slot, the colours, the grams needed and the grams left. It is a warning, not a block:
+  the figures are estimates, and you can still send.
+
 ## 0.18.2
 - **Camera: the fallback picture refreshes about three times a second** (it was once a second), so it looks much closer to live video
   when Home Assistant's proxy will not carry the continuous stream. Version 0.18.1's cleaner stream did not change that: the live

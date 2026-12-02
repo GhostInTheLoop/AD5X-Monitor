@@ -90,3 +90,12 @@ def test_the_history_row_offers_print_again():
     for needle in ('text: "Print again"', "printAgain(r)", "startPrintFlow(file, r.mapping || null)", "no longer on the printer", "presetSlot(t, slots, preset) ?? t.slot_id"):
         assert needle in js, needle
     assert "control-only" in js[js.index('text: "Print again"') - 80: js.index('text: "Print again"')]        # hidden in read-only mode
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_the_dialogs_warn_when_a_spool_cannot_cover_everything_sent_to_its_slot():
+    r = subprocess.run(["node", str(ROOT / "tests/js/shortfall_check.js"), str(APP_JS)], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "shortfall ok" in r.stdout
+    js = APP_JS.read_text(encoding="utf-8")
+    assert "Not enough filament: slot" in js and "shortfalls(items.map" in js
