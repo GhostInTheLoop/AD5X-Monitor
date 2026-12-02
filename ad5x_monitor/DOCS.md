@@ -229,6 +229,21 @@ and how many **print hours** may pass between them. The app adds up the time of 
   `ad5x_monitor_maintenance_due`), and the sensors `sensor.ad5x_print_hours` and `binary_sensor.ad5x_maintenance_due` show it.
 - The hours are counted from when you install this version. Prints made before that, or while the app was stopped, are not counted.
 
+## Backup and restore
+
+The **Backup** card (at the bottom of the page) has **Download backup**, which saves one file, `ad5x-monitor-backup.json`, with
+your spools and their usage log, your maintenance jobs and hours, and your print history. Keep a copy somewhere safe (for
+example before you reinstall the add-on or move to another Home Assistant).
+
+**Restore…** reads such a file, checks all of it first, tells you what it holds (how many spools, jobs and prints) and only
+changes anything after you confirm. Restoring **replaces** the current spools, maintenance jobs and print history with the
+backup's; the current spool list is also saved as an automatic backup first (Spools → Backups…), but download a backup of the
+current data first if you may want it back. A file that is damaged, from something else, or from a newer version of the app is
+refused with a plain message and nothing is changed. Odd records inside an otherwise good file are skipped.
+
+Not included: the camera pictures taken at the end of prints, the temperature graph, and the add-on options (Home Assistant
+backs those up with the add-on). Restoring needs controls to be enabled, so it is not offered in the read-only view.
+
 ## Preheat and cool down
 The **Preheat** buttons set the nozzle and bed for a material in one click: PLA 210/60, PETG 240/80, ABS 250/100,
 TPU 225/50 (°C, nozzle/bed). They are capped by the **Maximum nozzle/bed** options and work only while the printer

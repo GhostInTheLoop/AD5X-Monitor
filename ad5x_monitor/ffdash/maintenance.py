@@ -78,24 +78,41 @@ class MaintenanceStore:
             return
         try:
             data = json.loads(p.read_text(encoding="utf-8"))
-            total = max(0.0, min(float(data.get("total_s", 0)), MAX_HOURS * 3600))
-            raw_tasks = data.get("tasks", [])
-            if not isinstance(raw_tasks, list):
-                raise TypeError("tasks must be a list")
+            self.total_s, self.tasks = self.parse(data)
         except (OSError, ValueError, TypeError, AttributeError):
             log.warning("Ignoring an unreadable maintenance file; starting the list again")
             self.total_s, self.tasks = 0.0, []
             self._defaults()
-            return
-        self.total_s, self.tasks = total, []
+
+    @staticmethod
+    def parse(data: Any) -> tuple[float, list[dict[str, Any]]]:
+        """The hours and jobs in saved data, with every field checked. Raises TypeError/ValueError if it is not shaped right."""
+        total = max(0.0, min(float(data.get("total_s", 0)), MAX_HOURS * 3600))
+        raw_tasks = data.get("tasks", [])
+        if not isinstance(raw_tasks, list):
+            raise TypeError("tasks must be a list")
+        tasks: list[dict[str, Any]] = []
         for raw in raw_tasks[:MAX_TASKS]:
             try:                                                   # one bad record must not lose the others
                 if not isinstance(raw.get("id"), str) or not _ID.match(raw["id"]):
                     continue
-                self.tasks.append({"id": raw["id"], "name": _name(raw.get("name")), "every_h": _hours(raw.get("every_h"), "every_h", 1, MAX_HOURS),
-                                   "done_h": _hours(raw.get("done_h", 0), "done_h", 0, MAX_HOURS), "due_sent": bool(raw.get("due_sent"))})
+                tasks.append({"id": raw["id"], "name": _name(raw.get("name")), "every_h": _hours(raw.get("every_h"), "every_h", 1, MAX_HOURS),
+                              "done_h": _hours(raw.get("done_h", 0), "done_h", 0, MAX_HOURS), "due_sent": bool(raw.get("due_sent"))})
             except (AttributeError, MaintenanceError):
                 continue
+        return total, tasks
+
+    def export_all(self) -> dict[str, Any]:
+        with self._lock:
+            return {"total_s": self.total_s, "tasks": [dict(t) for t in self.tasks]}
+
+    def restore_all(self, data: Any) -> int:
+        """Replace the hours and jobs with saved ones (the caller has already checked them with `parse`)."""
+        total, tasks = self.parse(data)
+        with self._lock:
+            self.total_s, self.tasks = total, tasks
+            self._save()
+            return len(tasks)
 
     def _save(self) -> None:
         p = self._path
