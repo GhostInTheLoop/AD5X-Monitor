@@ -218,6 +218,12 @@ otherwise, because the printer ignores them. Changing one keeps the others (Z of
 they are. During the first two layers the printer's control library holds the fans at 0%, so fan changes in
 that window have no effect.
 
+## When the printer says "Printer rejected the command"
+The printer refused something. The message now ends with the printer's own reason in brackets, for example
+`Printer rejected the command (AD5X upload failed: printer response code=2, message=...)`. The same text is in the add-on log
+as a warning from `flashforge...` just before it. If it does not make sense to you, send it to me with what you were doing.
+Nothing is changed on the printer when it refuses.
+
 ## Upload and print
 Use **Upload…** in the **Files** card, or drop a file on it. Supported files: sliced `.3mf` (one plate),
 `.gcode` and `.gx`, up to 250 MB. The file is first held briefly in the add-on's temporary storage (removed after

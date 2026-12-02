@@ -274,7 +274,8 @@ def create_app(settings: Settings, backend: Backend | None = None, manage_backen
             log.warning("command failed: %s", err.__class__.__name__)
             raise HTTPException(502, "Printer command failed") from err
         if not ok:
-            raise HTTPException(409, "Printer rejected the command")
+            why = backend.last_printer_message()                       # the printer's own reason, as the printer library logged it
+            raise HTTPException(409, f"Printer rejected the command ({why})" if why else "Printer rejected the command")
         return {"ok": True}
 
     # ---- session

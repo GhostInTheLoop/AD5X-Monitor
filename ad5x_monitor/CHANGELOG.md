@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.17.6
+- "Printer rejected the command" now ends with the printer's own reason (taken from the warning the printer library logs
+  when a command is refused), with the check code and serial number removed, instead of giving no clue.
+
 ## 0.17.5
 - **Fixed: every change failed with "Content-Length required"** (delete, upload and send, pause, preheat, editing spools ...)
   since 0.17.1. Home Assistant's ingress sends request bodies without a declared length, and 0.17.1 refused those. The size
