@@ -64,6 +64,7 @@ class Backend(Protocol):
     def all_prints(self) -> list[dict[str, Any]]: ...
     def load_snapshot(self, ts: int) -> bytes | None: ...
     def last_printer_message(self, max_age: float = 15.0) -> str: ...
+    async def start_camera(self) -> bool: ...
     def prints_summary(self) -> dict[str, Any]: ...
     def clear_prints(self) -> None: ...
     def save_preview(self, name: str, blob: bytes) -> None: ...
@@ -129,6 +130,7 @@ class RealBackend:
         self._jobs = JobTracker(Notifier(settings.webhook_url), self._store, settings.cooled_below, settings.stall_minutes, spools=self.spools, ha=self._ha, maintenance=self.maintenance,
                                kwh_price=settings.kwh_price, printer_watts=settings.printer_watts, snapshot=self._take_snapshot)
         self._lib_warnings = _LibraryWarnings()
+        self._camera_asked = -1e9
         self._link_up = False   # currently talking to the printer
         self._was_up = False    # has ever talked to the printer
         self._fails = 0
@@ -138,6 +140,27 @@ class RealBackend:
     async def start(self) -> None:
         logging.getLogger("flashforge").addHandler(self._lib_warnings)
         self._task = asyncio.create_task(self._run(), name="ff-poll")
+
+    async def start_camera(self) -> bool:
+        """Ask the printer to start its camera stream. The camera can be switched off until asked (it may only run while recording).
+
+        The printer library only offers this for Pro models, but the command is the same documented one, so it is sent directly:
+        a printer that does not know it ignores it. Not more often than every few seconds.
+        """
+        c = self._client
+        now = time.monotonic()
+        if c is None or now - self._camera_asked < 5.0:
+            return False
+        self._camera_asked = now
+        from flashforge.api.constants.commands import Commands
+
+        try:
+            ok = await c.control.send_control_command(Commands.CAMERA_CONTROL_CMD, {"action": "open"})
+        except Exception as err:
+            log.info("Could not ask the printer to start its camera: %s", err.__class__.__name__)
+            return False
+        log.info("Asked the printer to start its camera stream (%s)", "accepted" if ok else "not accepted")
+        return bool(ok)
 
     def last_printer_message(self, max_age: float = 15.0) -> str:
         """The library's most recent warning if it was logged a moment ago (secrets removed), else ''."""
@@ -805,6 +828,12 @@ class MockBackend:
         return self._files
 
     printer_message = ""
+    camera_started = False
+
+    async def start_camera(self) -> bool:
+        self.calls.append(("camera_start",))
+        self.camera_started = True
+        return True
 
     def last_printer_message(self, max_age: float = 15.0) -> str:
         return self.printer_message

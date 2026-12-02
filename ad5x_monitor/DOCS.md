@@ -164,10 +164,15 @@ and has a **Try again** button (it does not keep retrying by itself). The same r
 - **Could not connect to the camera**: nothing answered at the camera's address. The app uses the address the printer reports,
   or the usual one, `http://<printer address>:8080/?action=stream`, when the printer has a camera but gives none. Check the
   camera is on and that nothing else (a slicer or phone app) is holding it.
-- **Is your camera part of the printer?** The app looks for the printer's own camera at the address above. An AD5X has no
-  camera of its own, and the printer software has no way to switch one on for it, so a camera you added (for example a webcam
-  on a small computer, or an IP camera) is a separate device and nothing is listening on the printer. Tell the app where it
-  is with the option **Camera stream address**, for example `http://192.168.1.50:8080/?action=stream`. It must give a live
+- **The camera accepted the connection but hung up without sending any video**: the printer's camera stream is often switched
+  off until something asks for it (or it is busy recording, or another viewer has it). The app now asks the printer to start the
+  stream by itself once when the picture first fails (not in the read-only view), and again each time you press **Try again**.
+  If your printer takes pictures or time-lapse videos on its own screen, its camera works, and this is usually the cause. If
+  it still hangs up, check that nothing else is using the camera (the printer's own camera view, a phone app) and whether the
+  address opens in a browser on your computer.
+- **Is your camera separate from the printer?** The app looks for the printer's own camera at the address above. A camera
+  that is a separate device (for example a webcam on a small computer, or an IP camera) is not there: tell the app where it is
+  with the option **Camera stream address**, for example `http://192.168.1.50:8080/?action=stream`. It must give a live
   **MJPEG** picture over plain `http`/`https`, without a user name or password in the address. Cameras that only offer RTSP or
   need a login are not supported. Test the address in a browser on your computer first: you should see live video.
 - **The camera answered with HTTP 404** or **not with a video stream**: something answered at that address but it is not the

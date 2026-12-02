@@ -433,7 +433,7 @@ function drawChart(hist) {
 }
 
 // ------------------------------------------------------------ camera
-const camera = { failed: false };           // set when the picture would not load, so that it is not retried every two seconds
+const camera = { failed: false, asked: false };           // set when the picture would not load, so that it is not retried every two seconds
 function setupCamera(st) {
   const card = $("card-cam"), img = $("cam");
   card.hidden = !st.caps.camera;
@@ -442,9 +442,20 @@ function setupCamera(st) {
   if (!want && img.getAttribute("src")) img.removeAttribute("src"); // frees the proxy slot
 }
 document.addEventListener("visibilitychange", () => { if (state.status) setupCamera(state.status); });
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+async function startCamera() {                 // the printer's camera stream can be off until it is asked to start
+  try { await api("api/camera/start", {}); await pause(2500); } catch (_) { /* read-only, or the printer did not answer: just try again */ }
+}
 $("cam").addEventListener("error", async () => {
-  camera.failed = true;
   $("cam").removeAttribute("src"); $("cam").hidden = true;
+  if (!camera.asked && !state.cfg.read_only) {   // first failure: ask the printer to start the stream, then try once more
+    camera.asked = true;
+    await startCamera();
+    $("cam").hidden = false;
+    if (state.status) setupCamera(state.status);
+    return;
+  }
+  camera.failed = true;
   let reason = "The camera could not be opened.";
   try {
     const r = await api("api/camera/check");
@@ -453,8 +464,10 @@ $("cam").addEventListener("error", async () => {
   $("cam-msg-text").textContent = reason;
   $("cam-msg").hidden = false;
 });
-$("cam-retry").addEventListener("click", () => {
-  camera.failed = false; $("cam-msg").hidden = true; $("cam").hidden = false;
+$("cam-retry").addEventListener("click", async () => {
+  $("cam-msg").hidden = true;
+  if (!state.cfg.read_only) await startCamera();
+  camera.failed = false; $("cam").hidden = false;
   if (state.status) setupCamera(state.status);
 });
 

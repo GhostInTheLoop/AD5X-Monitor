@@ -163,7 +163,7 @@ def test_the_page_stops_retrying_and_shows_the_reason_with_a_try_again_button():
     js = (ROOT / "ad5x_monitor/ffdash/static/app.js").read_text(encoding="utf-8")
     for needle in ('id="cam-msg"', 'id="cam-msg-text"', 'id="cam-retry"'):
         assert needle in html, needle
-    for needle in ("const camera = { failed: false }", "!camera.failed", 'api("api/camera/check")', "camera.failed = true", "camera.failed = false", "r.reason"):
+    for needle in ("const camera = { failed: false, asked: false }", "!camera.failed", 'api("api/camera/check")', "camera.failed = true", "camera.failed = false", "r.reason"):
         assert needle in js, needle
 
 
