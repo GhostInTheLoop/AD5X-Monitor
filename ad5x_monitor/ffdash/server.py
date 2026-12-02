@@ -24,7 +24,7 @@ from .events import ACTIVE
 from .export import prints_csv
 from .limits import BodyLimit
 from .camerahub import CameraHub, CameraUnavailable
-from .snapshot import diagnose_camera, probe_camera
+from .snapshot import diagnose_camera
 from .maintenance import MaintenanceError
 from .backend import IDLE_STATES, Backend, CommandError, make_backend, sniff_image_type
 from .config import Settings, is_loopback
@@ -463,6 +463,7 @@ def create_app(settings: Settings, backend: Backend | None = None, manage_backen
         if diagnose_lock.locked() or time.monotonic() - diagnosed_at[0] < 3.0:
             raise HTTPException(429, "A camera test is already running; wait a moment")
         async with diagnose_lock:
+            camera_hub.release()                               # these tests need the camera to themselves (unless somebody is watching live)
             results = await diagnose_camera(host, port)
             diagnosed_at[0] = time.monotonic()
         if camera_hub.active:                                  # these tests open extra connections, which a one-viewer camera may refuse
@@ -470,14 +471,32 @@ def create_app(settings: Settings, backend: Backend | None = None, manage_backen
         log.info("Camera test: " + "; ".join(f"{r['test']}: {r['result']}" for r in results))
         return {"host": host, "results": results}
 
+    @app.get("/api/camera/frame")
+    async def camera_frame():
+        """The newest camera picture (the page asks for it about once a second when live video will not play)."""
+        url = backend.camera_url
+        if not url:
+            raise HTTPException(404, "No camera")
+        try:
+            data = await camera_hub.frame(url)
+        except CameraUnavailable as err:
+            note_camera(err.reason)
+            raise HTTPException(err.status, "Camera unavailable") from err
+        return Response(data, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
     @app.get("/api/camera/check")
     async def camera_check():
         """Can the live view open the camera? Says why not, in plain words (the picture itself just breaks)."""
-        if camera_hub.active:                                  # somebody is watching: the camera is plainly working (and a second connection would disturb it)
-            return {"ok": True, "reason": ""}
-        ok, reason = await probe_camera(backend.camera_url)
-        note_camera(reason)
-        return {"ok": ok, "reason": reason}
+        url = backend.camera_url
+        if not url:
+            return {"ok": False, "reason": "The printer did not report a camera address", "last_viewer": camera_hub.last_viewer}
+        try:                                                   # through the shared connection: a separate one would collide with it on a one-viewer camera
+            await camera_hub.frame(url, wait=4.0)
+        except CameraUnavailable as err:
+            note_camera(err.reason)
+            return {"ok": False, "reason": err.reason, "last_viewer": camera_hub.last_viewer}
+        note_camera("")
+        return {"ok": True, "reason": "", "last_viewer": camera_hub.last_viewer}
 
     @app.get("/api/camera")
     async def camera():

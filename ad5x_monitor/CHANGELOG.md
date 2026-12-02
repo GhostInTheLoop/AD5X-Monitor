@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.18.0
+- **Camera: a refreshing picture when live video will not play.** If the live video fails twice although the app can read the
+  camera, the card falls back to a picture refreshed about once a second (same single connection), says what the app saw
+  (how long and how much data, and who ended it), and **Try again** returns to live video.
+- The camera check no longer opens a second connection (it collided with the shared one on a one-viewer camera); it uses the
+  shared connection, and the camera tests take the camera back from the picture fallback first.
+
 ## 0.17.9
 - **Camera: one shared connection, and far fewer probes.** The camera test showed the stream itself works but the camera
   serves one viewer at a time, and the app was getting in its own way: it asked the camera "are you there?" on every status

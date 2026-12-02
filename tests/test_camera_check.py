@@ -149,7 +149,7 @@ def test_the_check_endpoint_without_a_camera_and_the_mock_camera_capability():
     c, b = check("")
     with c:
         r = c.get("/api/camera/check").json()
-        assert r == {"ok": False, "reason": "The printer did not report a camera address"}
+        assert r == {"ok": False, "reason": "The printer did not report a camera address", "last_viewer": None}
         assert c.get("/api/camera").status_code == 404
         assert c.get("/api/status").json()["caps"]["camera"] is False
     c2, _ = check("http://127.0.0.1:9/x")
@@ -163,7 +163,7 @@ def test_the_page_stops_retrying_and_shows_the_reason_with_a_try_again_button():
     js = (ROOT / "ad5x_monitor/ffdash/static/app.js").read_text(encoding="utf-8")
     for needle in ('id="cam-msg"', 'id="cam-msg-text"', 'id="cam-retry"'):
         assert needle in html, needle
-    for needle in ("const camera = { failed: false, asked: false }", "!camera.failed", 'api("api/camera/check")', "camera.failed = true", "camera.failed = false", "r.reason"):
+    for needle in ("const camera = { failed: false, asked: false, snapshots: false", "!camera.failed", 'api("api/camera/check")', "camera.failed = true", "camera.failed = false", "r.reason"):
         assert needle in js, needle
 
 

@@ -99,4 +99,4 @@ def test_the_page_asks_once_by_itself_and_again_on_try_again_but_never_in_read_o
                    'if (!state.cfg.read_only) await startCamera();'):
         assert needle in js, needle
     handler = js[js.index('$("cam").addEventListener("error"'):]
-    assert handler.index("camera.asked = true") < handler.index("camera.failed = true")        # the first failure asks, only the next one gives up
+    assert handler.index("camera.asked = true") < handler.index("startSnapshots(why)")           # the first failure asks, only the next one falls back to pictures
