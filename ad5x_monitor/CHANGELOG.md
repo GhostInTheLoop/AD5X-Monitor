@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.20.0
+- **New alert: `heater_lost`.** The existing `stalled` alert watches progress; this one watches the heaters. While a print is
+  running, if the nozzle or the bed stays at least 25 °C under its target for 90 seconds, you get one alert (with the heater,
+  its temperature and its target), and another only after it has recovered and failed again. Warm-up, pauses and a heater that
+  is switched off never trigger it. It goes to the webhook and to Home Assistant as `ad5x_monitor_heater_lost`.
+
 ## 0.19.0
 - **Not-enough-filament warning when you send or start a print.** The send and start dialogs already showed each colour's need next
   to its spool. They now also add up colours that share a slot (each can look fine alone while the spool still runs out) and show a

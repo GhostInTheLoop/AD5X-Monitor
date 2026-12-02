@@ -43,7 +43,7 @@ G-code and send it (with slot mapping), edit filament slot material and color.
 **Spools:** a built-in filament inventory: record spools, say which is in which slot, and the grams each print used are taken off automatically (estimates), with a low-spool alert and a "needs X g, spool has Y g" check when you send a print.
 **From your slicer:** files your slicer (e.g. OrcaSlicer in its own add-on) saves into a shared folder are listed and sent through the same review dialog.
 **Also:** print history (kept across restarts), preheat presets, and fan controls.
-**Alerts:** optional webhook that reports started / paused / resumed / finished / cancelled / failed, plus bed cooled, filament runout, stalled print and printer offline / reconnected.
+**Alerts:** optional webhook that reports started / paused / resumed / finished / cancelled / failed, plus bed cooled, filament runout, stalled print, heater lost (nozzle or bed far under its target) and printer offline / reconnected.
 
 ## Run
 

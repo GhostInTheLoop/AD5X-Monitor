@@ -19,6 +19,9 @@ ACTIVE = {"heating", "calibrating", "printing", "paused", "pausing"}
 ENDED = ("finished", "cancelled", "failed")
 COOL_EXPIRY = 4 * 3600       # stop waiting for the bed to cool after this long
 RUNOUT_POLLS = 2             # the current slot must be empty on this many consecutive updates
+HEATER_DROP_C = 25.0         # a heater this far under its target while printing is a fault, not a fan or a layer change
+HEATER_SECONDS = 90.0        # ...if it stays that far under for this long (a normal temperature change recovers sooner)
+HEATER_MIN_TARGET = 50.0     # below this the heater is effectively off
 
 
 def validate_webhook_url(url: str) -> str:
@@ -37,7 +40,8 @@ class JobEvents:
 
     Job events: started, paused, resumed, finished, cancelled, failed.
     Watchers: cooled (bed below a temperature after a print ended), runout (the slot feeding the print is empty),
-    stalled (no progress for a while although "printing"). All are conservative: each fires once per occurrence.
+    stalled (no progress for a while although "printing"), heater_lost (the nozzle or bed stays well under its target while
+    printing). All are conservative: each fires once per occurrence.
     """
 
     def __init__(self, cooled_below: float = 40.0, stall_minutes: float = 20.0) -> None:
@@ -56,6 +60,8 @@ class JobEvents:
         self.runout_sent: set[int] = set()
         self.stall_key: tuple[Any, Any] | None = None
         self.stall_since, self.stall_sent = 0.0, False
+        self.cold_since: dict[str, float] = {}
+        self.heater_sent: set[str] = set()
 
     def feed(self, st: dict[str, Any]) -> list[dict[str, Any]]:
         state = st.get("state", "unknown")
@@ -136,6 +142,22 @@ class JobEvents:
                 out.append(self.make("stalled", st, minutes=int((now - self.stall_since) // 60)))
         else:
             self.stall_key = None
+
+        # heater lost: while printing, the nozzle or the bed has stayed well under its target (a failed heater, thermistor or wire)
+        temps = st.get("temps") or {}
+        for heater in ("nozzle", "bed"):
+            t = temps.get(heater) or {}
+            cur, target = t.get("current"), t.get("target") or 0
+            cold = state == "printing" and cur is not None and target >= HEATER_MIN_TARGET and cur < target - HEATER_DROP_C
+            if not cold:
+                self.cold_since.pop(heater, None)
+                self.heater_sent.discard(heater)                 # recovered (or not printing): ready to report the next time
+                continue
+            since = self.cold_since.setdefault(heater, now)
+            if heater not in self.heater_sent and now - since >= HEATER_SECONDS:
+                self.heater_sent.add(heater)
+                out.append(self.make("heater_lost", st, heater=heater, current_c=round(float(cur), 1), target_c=round(float(target), 1),
+                                     seconds=int(now - since)))
         return out
 
     # ---- payloads

@@ -278,6 +278,7 @@ it posts one small JSON message to a URL you choose, so it needs no access to Ho
 | `cooled` | after a print ended, the bed heater is off and the bed is at or below **Bed cooled alert** (default 40 °C): "safe to remove" | `bed_c`, `below_c`, `minutes` |
 | `runout` | the filament slot that is feeding the print is empty, on two updates in a row | `slot`, `material`, `color` |
 | `stalled` | the print says "printing" but neither progress nor layer has moved for **Stalled print alert** minutes (default 20) | `minutes` |
+| `heater_lost` | while printing, the nozzle or the bed has stayed at least 25 °C under its target for 90 seconds (a failed heater, sensor or wire) | `heater` (`nozzle` or `bed`), `current_c`, `target_c`, `seconds` |
 | `offline` | the printer was unreachable for 2 minutes during a print | `minutes`, last known `progress` and `file` |
 | `reconnected` | it is reachable again after an `offline` alert | `minutes` |
 | `spool_low` | a print ended and the spool in use is at or below the **Low spool alert** weight | `spool`, `slot`, `material`, `color`, `remaining_g`, `threshold_g`, `purchase_url` (the "Bought at" link, so a notification can offer a reorder) |
@@ -294,6 +295,9 @@ How the new ones decide, and their limits:
 - **stalled** only counts time in the "printing" state (not heating, paused or finished). A long layer that really
   does not move the progress for the whole period would also trigger it, so raise the minutes if you print
   something unusual.
+- **heater_lost** only looks while the state is "printing" (heating up, pauses and cool-down do not count), and fires once until
+  the heater has recovered. A fan blast or a layer change dips the temperature far less than 25 °C, so a real alert means
+  the heater is not keeping up: check the printer.
 - **offline** is only sent while a print is running; the add-on cannot tell *why* it lost the printer.
 
 Example automation that notifies you about the important ones:
@@ -307,7 +311,7 @@ triggers:
     local_only: true
 conditions:
   - condition: template
-    value_template: "{{ trigger.json.event in ['finished', 'failed', 'cooled', 'runout', 'stalled', 'offline'] }}"
+    value_template: "{{ trigger.json.event in ['finished', 'failed', 'cooled', 'runout', 'stalled', 'heater_lost', 'offline'] }}"
 actions:
   - action: notify.notify
     data:
@@ -316,6 +320,7 @@ actions:
         {% set e = trigger.json %}
         {% if e.event == 'cooled' %}Bed is {{ e.bed_c }} °C: safe to remove {{ e.file }}.
         {% elif e.event == 'runout' %}Slot {{ e.slot }} ({{ e.material }}) is empty.
+        {% elif e.event == 'heater_lost' %}The {{ e.heater }} is at {{ e.current_c }} °C but should be {{ e.target_c }} °C.
         {% elif e.event == 'stalled' %}No progress for {{ e.minutes }} min at {{ e.progress | round(0) | int }}%.
         {% elif e.event == 'offline' %}Lost the printer for {{ e.minutes }} min during {{ e.file }}.
         {% else %}{{ e.file }} ({{ e.progress | round(0) | int }}%){% endif %}
@@ -342,7 +347,7 @@ setting anything up. Turn it off with the option **Home Assistant sensors and ev
 When the printer cannot be reached the sensors show `unavailable`; while the add-on is stopped they do too.
 
 **Events** are fired for every print alert, named `ad5x_monitor_` plus the alert: `ad5x_monitor_started`, `_paused`,
-`_resumed`, `_finished`, `_cancelled`, `_failed`, `_cooled`, `_runout`, `_stalled`, `_offline`, `_reconnected`, `_spool_low`, `_maintenance_due`.
+`_resumed`, `_finished`, `_cancelled`, `_failed`, `_cooled`, `_runout`, `_stalled`, `_heater_lost`, `_offline`, `_reconnected`, `_spool_low`, `_maintenance_due`.
 The event data is the same message the webhook receives (file, progress, layers, grams used ...). Example automation:
 
 ```yaml
