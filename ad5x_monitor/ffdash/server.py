@@ -473,7 +473,7 @@ def create_app(settings: Settings, backend: Backend | None = None, manage_backen
 
     @app.get("/api/camera/frame")
     async def camera_frame():
-        """The newest camera picture (the page asks for it about once a second when live video will not play)."""
+        """The newest camera picture (the page asks for it about three times a second when live video will not play)."""
         url = backend.camera_url
         if not url:
             raise HTTPException(404, "No camera")

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.18.2
+- **Camera: the fallback picture refreshes about three times a second** (it was once a second), so it looks much closer to live video
+  when Home Assistant's proxy will not carry the continuous stream. Version 0.18.1's cleaner stream did not change that: the live
+  video still ended after one or two pictures behind Home Assistant, though it plays when opened directly on the read-only port.
+
 ## 0.18.1
 - **Camera: live video that survives Home Assistant's proxy.** Your own test showed the live video played when opened directly
   on the read-only port but was cut off after about 0.1 s behind Home Assistant. The app used to pass the camera's raw bytes

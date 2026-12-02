@@ -450,18 +450,21 @@ function showCameraNote(text, withTests) {
   $("cam-msg-text").textContent = text; $("cam-msg").hidden = false; $("cam-test").hidden = !withTests;
 }
 // When live video will not play (the camera works, but the video does not reach this browser), show a picture that is refreshed
-// about once a second instead. It uses the same single connection to the camera.
+// about three times a second instead. It uses the same single connection to the camera.
 function startSnapshots(why) {
   camera.snapshots = true; camera.errors = 0;
   const img = $("cam");
   img.hidden = false;
-  showCameraNote(`Live video would not play${why ? " (" + why + ")" : ""}, so this picture refreshes about once a second.`, true);
+  showCameraNote(`Live video would not play${why ? " (" + why + ")" : ""}, so this picture refreshes about three times a second.`, true);
+  const GAP = 350;                              // ms between the starts of two requests; a slow answer simply delays the next one
+  let began = 0;
   const tick = () => {
     if (!camera.snapshots) return;
     if (document.hidden) { camera.timer = setTimeout(tick, 1000); return; }
-    img.src = "api/camera/frame?t=" + Date.now();
+    began = Date.now();
+    img.src = "api/camera/frame?t=" + began;
   };
-  img.onload = () => { camera.errors = 0; camera.timer = setTimeout(tick, 1000); };
+  img.onload = () => { camera.errors = 0; camera.timer = setTimeout(tick, Math.max(0, GAP - (Date.now() - began))); };
   tick();
 }
 function stopSnapshots() {

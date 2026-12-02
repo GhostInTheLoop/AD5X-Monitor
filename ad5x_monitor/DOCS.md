@@ -181,10 +181,11 @@ and has a **Try again** button (it does not keep retrying by itself). The same r
   last one leaves. It also no longer "pings" the camera every few seconds to check it exists (it asks at most every ten
   minutes, and not at all when the printer says it has a camera). If you still see "hung up" while the printer's own screen or
   a phone app is showing the camera, that is the camera being busy with them: close them and press **Try again**.
-- **"Live video would not play, so this picture refreshes about once a second"**: the app can read the camera but the live video
+- **"Live video would not play, so this picture refreshes about three times a second"**: the app can read the camera but the live video
   does not reach your browser (for example a browser or proxy that cannot play a continuous stream). The card then shows the
-  newest picture, refreshed about every second, from the same single connection to the camera. **Try again** goes back to live
-  video. The note says what the app saw ("the live video ran for 3 s and 96 KB, then the browser ended it"), which helps to
+  newest picture, refreshed about three times a second, from the same single connection to the camera. **Try again** goes back to
+  live video. Behind Home Assistant's own panel some setups cut continuous video off after a picture or two even though it plays
+  fine when opened directly (turn on the read-only view and open its port); the refreshing picture is the dependable choice there. The note says what the app saw ("the live video ran for 3 s and 96 KB, then the browser ended it"), which helps to
   tell a camera that cut the video off from a browser that did not accept it; please send me that sentence if it keeps happening.
 - **Run camera tests**: the button next to the message tries the usual ways a printer camera can be reached and shows each
   result: whether ports 8080, 80 and 8554 answer, the live stream (twice, in two versions of the web protocol), a single

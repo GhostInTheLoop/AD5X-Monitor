@@ -105,7 +105,7 @@ class CameraHub:
         if not self._viewers and time.monotonic() >= self._lease_until:
             self._stop()                                             # the last viewer left (and nobody is polling pictures): let go of the camera
 
-    # ---- single pictures, for a browser that cannot play the live stream (a picture that is refreshed about once a second)
+    # ---- single pictures, for a browser that cannot play the live stream (a picture that is refreshed about three times a second)
     async def frame(self, url: str, wait: float = 3.0) -> bytes:
         """The newest picture. Keeps the one camera connection open while pictures keep being asked for (the lease), then lets go."""
         async with self._lock:
