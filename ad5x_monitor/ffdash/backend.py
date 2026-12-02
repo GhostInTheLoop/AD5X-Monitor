@@ -63,12 +63,27 @@ class Backend(Protocol):
     def prints(self, limit: int = 50) -> dict[str, Any]: ...
     def all_prints(self) -> list[dict[str, Any]]: ...
     def load_snapshot(self, ts: int) -> bytes | None: ...
+    def last_printer_message(self, max_age: float = 15.0) -> str: ...
     def prints_summary(self) -> dict[str, Any]: ...
     def clear_prints(self) -> None: ...
     def save_preview(self, name: str, blob: bytes) -> None: ...
     def load_preview(self, name: str) -> bytes | None: ...
     def has_preview(self, name: str) -> bool: ...
     async def upload(self, path: str, start: bool, leveling: bool, tools: list[dict[str, Any]], mapping: dict[int, int]) -> bool: ...
+
+
+class _LibraryWarnings(logging.Handler):
+    """Remembers the last warning the printer library logged, so that a refusal can say why (the library logs the printer's reason)."""
+
+    def __init__(self) -> None:
+        super().__init__(level=logging.WARNING)
+        self.last: tuple[str, float] = ("", 0.0)
+
+    def emit(self, record: logging.LogRecord) -> None:
+        try:
+            self.last = (record.getMessage(), time.monotonic())
+        except Exception:  # a logging problem must never disturb a command
+            pass
 
 
 _BAD_NAME = re.compile(r"[\x00-\x1f\x7f/\\]")
@@ -113,6 +128,7 @@ class RealBackend:
         self._ha = HomeAssistant(settings.ha_token, settings.ha_api, spools=self.spools, low_g=settings.spool_low_g, maintenance=self.maintenance)
         self._jobs = JobTracker(Notifier(settings.webhook_url), self._store, settings.cooled_below, settings.stall_minutes, spools=self.spools, ha=self._ha, maintenance=self.maintenance,
                                kwh_price=settings.kwh_price, printer_watts=settings.printer_watts, snapshot=self._take_snapshot)
+        self._lib_warnings = _LibraryWarnings()
         self._link_up = False   # currently talking to the printer
         self._was_up = False    # has ever talked to the printer
         self._fails = 0
@@ -120,7 +136,15 @@ class RealBackend:
 
     # -- lifecycle
     async def start(self) -> None:
+        logging.getLogger("flashforge").addHandler(self._lib_warnings)
         self._task = asyncio.create_task(self._run(), name="ff-poll")
+
+    def last_printer_message(self, max_age: float = 15.0) -> str:
+        """The library's most recent warning if it was logged a moment ago (secrets removed), else ''."""
+        text, at = self._lib_warnings.last
+        if not text or time.monotonic() - at > max_age:
+            return ""
+        return " ".join(self._scrub(text).split())[:200]
 
     async def stop(self) -> None:
         if self._task:
@@ -128,6 +152,7 @@ class RealBackend:
             await asyncio.gather(self._task, return_exceptions=True)
         self._store.save_history(list(self._history))
         await self._ha.shutdown()
+        logging.getLogger("flashforge").removeHandler(self._lib_warnings)
         await self._close_client()
 
     async def _close_client(self) -> None:
@@ -778,6 +803,11 @@ class MockBackend:
 
     def known_files(self) -> list[dict[str, Any]]:
         return self._files
+
+    printer_message = ""
+
+    def last_printer_message(self, max_age: float = 15.0) -> str:
+        return self.printer_message
 
     async def delete_file(self, name: str) -> dict[str, Any]:
         if not valid_file_name(name) or name not in {f["name"] for f in self._files}:
