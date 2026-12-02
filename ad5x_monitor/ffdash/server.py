@@ -27,6 +27,7 @@ from .camerahub import CameraHub, CameraUnavailable
 from .snapshot import diagnose_camera
 from .maintenance import MaintenanceError
 from . import backup as backup_file
+from .queue import QueueError
 from .backend import IDLE_STATES, Backend, CommandError, make_backend, sniff_image_type
 from .config import Settings, is_loopback
 from .slicer import SlicerFolder
@@ -876,26 +877,74 @@ def create_app(settings: Settings, backend: Backend | None = None, manage_backen
         store.discard(uid)
         return {"ok": True}
 
+    async def begin_print(file: str, leveling: bool, mapping: dict[int, int]) -> dict[str, Any]:
+        """Start a file on the printer: the checks and bookkeeping that every way of starting a print shares."""
+        if backend.status().get("state") not in IDLE_STATES:
+            raise HTTPException(409, "Printer is busy")
+        if file not in {f["name"] for f in await backend.files()}:
+            raise HTTPException(404, "Unknown file")
+        if any(not 0 <= t <= 3 or not 1 <= s <= 4 for t, s in mapping.items()):
+            raise HTTPException(422, "Invalid tool/slot mapping")
+        entry = next((f for f in await backend.files() if f["name"] == file), None)
+        # Record how colours map to slots (and their grams) *before* the print starts, so the spools can be charged at the end.
+        backend.spools.set_plan(file, [{"slot": mapping.get(t["tool_id"]), "grams": t.get("weight_g"), "tool": t["tool_id"]}
+                                       for t in (entry or {}).get("tools", [])])
+        try:
+            return await run(backend.start_print(file, leveling, mapping))
+        except HTTPException:
+            backend.spools.plan = None
+            raise
+
     @app.post("/api/print")
     async def start_print(body: PrintBody, request: Request):
         need_control(request, f"start-print {body.file!r}")
         if not body.confirm:
             raise HTTPException(400, "Starting a print requires confirm=true")
-        if backend.status().get("state") not in IDLE_STATES:
-            raise HTTPException(409, "Printer is busy")
+        return await begin_print(body.file, body.leveling, body.mapping)
+
+    # ---- the print queue: files waiting their turn. Nothing starts by itself; "start next" is a person pressing a button.
+    def queue_call(fn, *args):
+        try:
+            return fn(*args)
+        except QueueError as err:
+            raise HTTPException(err.status, str(err)) from err
+
+    @app.get("/api/queue")
+    async def get_queue():
+        return backend.queue.view()
+
+    @app.post("/api/queue")
+    async def add_to_queue(body: PrintBody, request: Request):
+        need_control(request, f"queue-add {body.file!r}")
         if body.file not in {f["name"] for f in await backend.files()}:
             raise HTTPException(404, "Unknown file")
-        if any(not 0 <= t <= 3 or not 1 <= s <= 4 for t, s in body.mapping.items()):
-            raise HTTPException(422, "Invalid tool/slot mapping")
-        entry = next((f for f in await backend.files() if f["name"] == body.file), None)
-        # Record how colours map to slots (and their grams) *before* the print starts, so the spools can be charged at the end.
-        backend.spools.set_plan(body.file, [{"slot": body.mapping.get(t["tool_id"]), "grams": t.get("weight_g"), "tool": t["tool_id"]}
-                                            for t in (entry or {}).get("tools", [])])
-        try:
-            return await run(backend.start_print(body.file, body.leveling, body.mapping))
-        except HTTPException:
-            backend.spools.plan = None
-            raise
+        return queue_call(backend.queue.add, body.file, body.leveling, {str(t): s for t, s in body.mapping.items()})
+
+    @app.post("/api/queue/start")
+    async def start_next(request: Request):
+        need_control(request, "queue-start")
+        data = await capped_json(request, 1024)
+        if data.get("confirm") is not True:
+            raise HTTPException(400, "Starting a print requires confirm=true")
+        item = backend.queue.first()
+        if item is None:
+            raise HTTPException(404, "The queue is empty")
+        result = await begin_print(item["file"], item["leveling"], {int(t): s for t, s in item["mapping"].items()})
+        queue_call(backend.queue.remove, item["id"])                  # only once the printer has accepted it; a refusal leaves it queued
+        return {**result, "started": item["file"]}
+
+    @app.post("/api/queue/{qid}/move")
+    async def move_in_queue(qid: str, request: Request):
+        need_control(request, f"queue-move {qid[:8]}")
+        data = await capped_json(request, 1024)
+        queue_call(backend.queue.move, qid, data.get("direction"))
+        return backend.queue.view()
+
+    @app.delete("/api/queue/{qid}")
+    async def remove_from_queue(qid: str, request: Request):
+        need_control(request, f"queue-remove {qid[:8]}")
+        queue_call(backend.queue.remove, qid)
+        return backend.queue.view()
 
     app.mount("/", StaticFiles(directory=STATIC, html=True), name="static")
     return app

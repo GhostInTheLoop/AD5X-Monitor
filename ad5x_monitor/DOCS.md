@@ -238,6 +238,20 @@ started, ended, file, result, duration (minutes), filament (g), filament cost, e
 Times are in UTC. The file opens in Excel, Numbers or Google Sheets. A file name that starts with `=`, `+`, `-` or `@` gets a
 leading `'` so that a spreadsheet cannot run it as a formula. All figures are estimates.
 
+## Print queue
+
+Every file in the **Files** list has a **Queue** button next to **Print…**. It asks the same questions as printing (bed levelling,
+and which filament slot each colour uses) and then adds the file to the **Print queue** card (up to 20 files; the card appears
+once something is waiting). Queue as many as you like, even while the printer is busy, and use **Up**, **Down** and **Remove** to
+arrange them.
+
+**Nothing ever starts by itself.** When the printer is free, **Start next** shows the first file and, after you confirm that the
+build plate is clear, starts it exactly as **Print…** would (the same checks, the same filament accounting). The file leaves the
+queue only once the printer has accepted it; if the printer refuses, or the file has been deleted from the printer meanwhile, it
+stays in the queue so that you can fix the cause or remove it. The slots chosen when you queued a file are used, so check that
+the right spools are loaded before you start it. The queue is kept in the add-on's data folder and survives restarts; it is not
+part of the backup file.
+
 ## Printing a file again
 Every row in **Print history** has a **Print again** button. It opens the normal Start print dialog for that file with the
 filament slots you used last time already selected (as long as those slots still hold filament), so you only confirm. The
