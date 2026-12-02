@@ -44,10 +44,12 @@ class Cam:
             self.open += 1
             try:
                 n = 0
-                while self.mode != "short" or n < 5:
+                while self.mode not in ("short", "stall") or n < 5:
                     await resp.write(b"--boundarydonotcross\r\nContent-Type: image/jpeg\r\n\r\n" + frame(n) + b"\r\n")
                     n += 1
                     await asyncio.sleep(0.005)
+                if self.mode == "stall":
+                    await asyncio.sleep(30)                                     # five pictures, then nothing more for a long time
             except (ConnectionResetError, asyncio.CancelledError):
                 pass
             finally:
@@ -321,3 +323,98 @@ def test_a_failed_probe_is_remembered_too_and_never_raises():
     async def go():
         return [await b._detect_camera(none) for _ in range(10)]
     assert asyncio.run(go()) == [""] * 10 and len(calls) == 1
+
+
+# ---------------------------------------------------------------- whole pictures, our own boundary
+
+
+def parse_parts(blob):
+    """Split what a viewer received into pictures, checking every part is complete and its length is exact."""
+    out = []
+    while blob:
+        assert blob.startswith(b"--ffdashframe\r\nContent-Type: image/jpeg\r\nContent-Length: "), blob[:60]
+        head, _, rest = blob.partition(b"\r\n\r\n")
+        n = int(head.rsplit(b": ", 1)[1])
+        assert rest[n:n + 2] == b"\r\n"
+        body = rest[:n]
+        assert body.startswith(b"\xff\xd8") and body.endswith(b"\xff\xd9") and len(body) == n
+        out.append(body)
+        blob = rest[n + 2:]
+    return out
+
+
+def test_viewers_get_whole_pictures_with_our_own_boundary_and_exact_length():
+    async def go():
+        async with Cam() as cam:
+            hub = CameraHub()
+            ctype, stream = await hub.attach(cam.url)
+            assert ctype == "multipart/x-mixed-replace;boundary=ffdashframe"
+            parts = await take(stream, 6)
+            assert len(parse_parts(b"".join(parts))) == 6
+            assert all(p.count(b"--ffdashframe") == 1 for p in parts)           # one picture per read, never a partial or doubled one
+            await stream.aclose()
+    asyncio.run(go())
+
+
+def test_a_viewer_joining_late_starts_on_the_newest_picture_at_once():
+    async def go():
+        async with Cam("stall") as cam:
+            hub = CameraHub()
+            _, first = await hub.attach(cam.url)
+            await take(first, 3)
+            assert await settle(lambda: hub.latest_frame() == frame(4))        # all five pictures have arrived; the camera now goes quiet
+            _, late = await hub.attach(cam.url)
+            got = await asyncio.wait_for(late.__anext__(), 0.5)                 # it gets the newest picture at once; none is coming
+            assert parse_parts(got) == [frame(4)]
+            await first.aclose()
+            await late.aclose()
+    asyncio.run(go())
+
+
+def test_a_camera_that_sends_pictures_in_odd_pieces_still_gives_whole_pictures():
+    async def go():
+        sent = []
+
+        async def handle(request):
+            resp = web.StreamResponse(headers={"Content-Type": "multipart/x-mixed-replace;boundary=boundarydonotcross"})
+            await resp.prepare(request)
+            blob = b"".join(b"--boundarydonotcross\r\nContent-Type: image/jpeg\r\n\r\n" + frame(n) + b"\r\n" for n in range(40))
+            try:
+                for i in range(0, len(blob), 37):                                # tiny, arbitrary pieces cut across every boundary
+                    await resp.write(blob[i:i + 37])
+                    await asyncio.sleep(0)
+                await asyncio.sleep(5)
+            except (ConnectionResetError, asyncio.CancelledError):
+                pass
+            return resp
+
+        app = web.Application()
+        app.router.add_route("*", "/{tail:.*}", handle)
+        runner = web.AppRunner(app, shutdown_timeout=0.1)
+        await runner.setup()
+        site = web.TCPSite(runner, "127.0.0.1", 0)
+        await site.start()
+        url = f"http://127.0.0.1:{site._server.sockets[0].getsockname()[1]}/?action=stream"
+        try:
+            hub = CameraHub(queue_size=64)
+            _, stream = await hub.attach(url)
+            parts = await take(stream, 10)
+            frames = parse_parts(b"".join(parts))
+            assert len(frames) == 10 and all(f in [frame(n) for n in range(40)] for f in frames)
+            sent.extend(frames)
+            await stream.aclose()
+        finally:
+            await runner.cleanup()
+    asyncio.run(go())
+
+
+def test_a_slow_viewer_loses_whole_pictures_never_half_of_one():
+    async def go():
+        async with Cam() as cam:
+            hub = CameraHub(queue_size=2)
+            _, slow = await hub.attach(cam.url)
+            await asyncio.sleep(0.3)                                            # many pictures arrive while this viewer reads nothing
+            got = [await slow.__anext__() for _ in range(2)]
+            assert len(parse_parts(b"".join(got))) == 2
+            await slow.aclose()
+    asyncio.run(go())
