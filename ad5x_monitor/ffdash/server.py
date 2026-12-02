@@ -47,7 +47,7 @@ MAX_BODY = 4 * 1024 * 1024    # the largest request body accepted for anything b
 # Common starting temperatures (nozzle, bed). Always clamped to the configured maximums.
 PRESETS = {"PLA": (210, 60), "PETG": (240, 80), "ABS": (250, 100), "TPU": (225, 50)}
 CSP = (
-    "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
+    "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; "
     "connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
 )
 

@@ -223,7 +223,7 @@ def test_the_frame_route_returns_a_jpeg_and_the_check_reports_the_last_viewer():
 
 def test_the_page_falls_back_to_a_refreshing_picture_after_two_failures_and_offers_live_video_again():
     js = (ROOT / "ad5x_monitor/ffdash/static/app.js").read_text(encoding="utf-8")
-    for needle in ("function startSnapshots(why)", 'api/camera/frame?t=" + Date.now()', "startSnapshots(why)", "function stopSnapshots()",
+    for needle in ("function startSnapshots()", 'api/camera/frame?t=" + Date.now()', "startSnapshots();", "function stopSnapshots()",
                    "!camera.snapshots", "camera.errors < 3", "the live video ran for", "the camera ended it", "the browser ended it", "stopSnapshots(); $(\"cam\").removeAttribute"):
         assert needle in js, needle
 
