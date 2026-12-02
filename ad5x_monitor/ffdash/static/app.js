@@ -76,6 +76,18 @@ function jobTimes(st, active, prev) {
   else keep = { ...keep, elapsed: st.elapsed_s };
   return { start: keep.start, end: st.remaining_s != null ? now + st.remaining_s : null, keep };
 }
+// <ring>
+// How far round the progress ring goes (0 to 100) for a status: nothing unless a print is under way or just completed.
+function ringPercent(st, active) {
+  const p = Number(st && st.progress);
+  return (active || (st && st.state === "completed")) && Number.isFinite(p) ? Math.max(0, Math.min(100, p)) : 0;
+}
+// How full a spool's bar is (0 to 100): what is left of what it started with; null when that cannot be known.
+function spoolPercent(sp) {
+  if (!sp || !(sp.initial_g > 0) || !Number.isFinite(sp.remaining_g)) return null;
+  return Math.max(0, Math.min(100, (sp.remaining_g / sp.initial_g) * 100));
+}
+// </ring>
 // <accuracy>
 // How the printer's own time estimate compares with how long your finished prints really took (`a` is the server's
 // {count, ratio}). Said only when there are enough prints to mean something.
@@ -175,8 +187,9 @@ function render(st) {
 
   const active = ["printing", "paused", "pausing", "heating"].includes(st.state);
   $("job-file").textContent = st.file || "No active job";
-  $("bar-fill").style.width = `${active || st.state === "completed" ? st.progress : 0}%`;
-  $("bar").setAttribute("aria-valuenow", String(Math.round(st.progress)));
+  const pct = ringPercent(st, active), fill = $("ring-fill");
+  fill.setAttribute("stroke-dasharray", `${pct} 100`); fill.classList.toggle("on", pct > 0);
+  $("ring").setAttribute("aria-valuenow", String(Math.round(pct)));
   $("s-progress").textContent = active ? `${st.progress.toFixed(1)}%` : "–";
   const rc = runningCost(st);
   $("s-cost").textContent = rc != null ? `Est. cost ~${money(rc)}` : "";
@@ -228,6 +241,14 @@ function render(st) {
   setupCamera(st);
 }
 
+function spoolBar(sp) {                         // a thin bar under a slot: how much of its spool is left
+  const pct = spoolPercent(sp);
+  if (pct == null) return null;
+  const fill = h("div", {});
+  fill.style.width = `${pct}%`;
+  return h("div", { class: "slot-bar" + (state.lowG > 0 && sp.remaining_g <= state.lowG ? " low" : ""), "aria-hidden": "true" }, fill);
+}
+
 function renderSlots(st) {
   const card = $("card-fil"), box = $("slots");
   const stn = st.station;
@@ -244,7 +265,7 @@ function renderSlots(st) {
         text: `${Math.round(sp.remaining_g)} g left` + (sp.material && s.name && s.has_filament && sp.material.toUpperCase() !== s.name.toUpperCase() ? ` · ${sp.material} ≠ ${s.name}` : "") }) : null;
       const slotEl = h("div", { class: "slot" + (s.id === stn.current_slot ? " active" : "") + (editable ? " editable" : ""),
         title: editable ? "Edit material and color" : null, role: editable ? "button" : null, tabindex: editable ? "0" : null }, sw,
-        h("div", {}, h("div", { class: "v", text: `Slot ${s.id}` }), h("div", { class: "muted", text: s.has_filament ? (s.name || "filament") : "empty" }), spoolLine));
+        h("div", { class: "slot-text" }, h("div", { class: "v", text: `Slot ${s.id}` }), h("div", { class: "muted", text: s.has_filament ? (s.name || "filament") : "empty" }), spoolBar(sp), spoolLine));
       if (editable) {
         const open = () => editSlot(s);
         slotEl.addEventListener("click", open);

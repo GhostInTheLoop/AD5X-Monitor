@@ -37,7 +37,7 @@ def test_the_page_is_told_the_electricity_figures():
 def test_the_job_card_shows_the_running_print_cost_and_the_status_carries_the_chosen_slots():
     html = (ROOT / "ad5x_monitor/ffdash/static/index.html").read_text(encoding="utf-8")
     js = APP_JS.read_text(encoding="utf-8")
-    assert 'id="s-cost" class="sub"' in html and html.index('id="s-progress"') < html.index('id="s-cost"') < html.index('id="s-layer"')
+    assert 'id="s-cost" class="sub"' in html and html.index('id="s-progress"') < html.index('id="s-cost"')                 # the cost line follows the progress ring and the numbers beside it
     assert "runningCost(st)" in js and "Est. cost ~${money(rc)}" in js
 
     s = Settings(mock=True, poll_seconds=60)

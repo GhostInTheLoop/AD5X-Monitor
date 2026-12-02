@@ -23,6 +23,9 @@ configuration:
   stall_minutes:
     name: Stalled print alert (minutes)
     description: Send a "stalled" alert if a running print shows no progress for this many minutes.
+  theme:
+    name: Theme
+    description: The look of the panel. Dark is the default; Light is a bright version; Auto follows your device's light or dark setting (so a phone or computer set to light mode shows the light panel).
   progress_picture_minutes:
     name: Progress pictures (minutes)
     description: Take a camera picture every this many minutes during a print (5 to 120) and keep them with the print, so you can scrub through how it grew. 0 turns it off. Needs the camera; the newest 10 prints keep their pictures.
