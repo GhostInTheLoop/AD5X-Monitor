@@ -1077,6 +1077,8 @@ async function loadHistory() {
       h("div", { class: "meta" }, h("div", { class: "name", text: r.file || "(unknown file)", title: r.file }),
         r.error_code ? h("div", { class: "muted", text: `error ${r.error_code}` }) : null),
       h("span", { class: "pill " + (RESULT_CLASS[r.result] || ""), text: r.result }),
+      r.pictures > 1 ? h("button", { class: "btn small", type: "button", text: "Pictures", title: "Camera pictures taken during this print",
+        onclick: (e) => togglePictures(e.currentTarget.closest("li"), r) }) : null,
       r.trace ? h("button", { class: "btn small", type: "button", text: "Temperatures", title: "Nozzle and bed temperature during this print",
         onclick: (e) => toggleTrace(e.currentTarget.closest("li"), r) }) : null,
       h("button", { class: "btn small control-only", type: "button", text: "Print again", title: "Start this file again with the same filament slots", onclick: () => printAgain(r) }),
@@ -1093,12 +1095,39 @@ function traceLabel(span) { return span < 120 ? `whole print, ${Math.round(span)
 // </trace>
 async function toggleTrace(li, r) {
   const box = li.querySelector(".trace-box");
-  if (box) { box.remove(); li.classList.remove("open-trace"); return; }
+  if (box) { box.remove(); if (!li.querySelector(".trace-box, .pics-box")) li.classList.remove("open-trace"); return; }
   let d; try { d = await api(`api/prints/trace/${Number(r.ended) || 0}`); } catch (e) { if (e.status !== 401) toast("No temperature graph for this print", true); return; }
   const cv = h("canvas", { "aria-label": "Nozzle and bed temperature during this print", width: "640", height: "150" });
   li.append(h("div", { class: "trace-box" }, cv));
   li.classList.add("open-trace");
   drawChart(tracePoints(d.samples), cv, { gap: 600, label: traceLabel });
+}
+// <pictures>
+// "Picture 3 of 12 · 30 min into the print": `i` counts from 0, `times` are when the pictures were taken, `started` when the print began.
+function pictureCaption(i, times, started) {
+  const base = `Picture ${i + 1} of ${times.length}`;
+  const into = typeof started === "number" ? Math.round((times[i] - started) / 60) : NaN;
+  return Number.isFinite(into) && into >= 0 ? `${base} · ${into} min into the print` : base;
+}
+// </pictures>
+async function togglePictures(li, r) {
+  const box = li.querySelector(".pics-box");
+  if (box) { box.remove(); if (!li.querySelector(".trace-box, .pics-box")) li.classList.remove("open-trace"); return; }
+  let d; try { d = await api(`api/prints/pictures/${Number(r.ended) || 0}`); } catch (e) { if (e.status !== 401) toast("No pictures for this print", true); return; }
+  const times = d.times || [];
+  if (!times.length) return;
+  const img = h("img", { alt: "Camera picture taken during this print", class: "pic" });
+  const cap = h("div", { class: "muted" });
+  const slider = h("input", { type: "range", min: "1", max: String(times.length), value: String(times.length), "aria-label": "Which picture" });
+  const show = () => {
+    const i = parseInt(slider.value, 10) - 1;
+    img.src = `api/prints/pictures/${Number(r.ended) || 0}/${i + 1}`;
+    cap.textContent = pictureCaption(i, times, r.started);
+  };
+  slider.addEventListener("input", show);
+  li.append(h("div", { class: "pics-box" }, img, slider, cap));
+  li.classList.add("open-trace");
+  show();
 }
 $("hist-clear").addEventListener("click", async () => {
   if (await confirmDialog("Clear print history?", h("p", { text: "This removes the recorded list of past prints. It does not affect the printer." }), "Clear", true)) {

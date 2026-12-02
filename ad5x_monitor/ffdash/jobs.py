@@ -2,12 +2,15 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import time
 from typing import Any
 
 from .events import ENDED, JobEvents, Notifier
 from .spools import SpoolStore
 from .store import DataStore
+
+log = logging.getLogger("ffdash.jobs")
 
 END_RESULT = {"finished": "finished", "cancelled": "cancelled", "failed": "failed"}
 TRACE_EVERY = 30.0           # seconds between temperature samples kept for a print's graph
@@ -18,8 +21,12 @@ TRACE_STATES = ("heating", "calibrating", "printing", "paused", "pausing")
 class JobTracker:
     def __init__(self, notifier: Notifier, store: DataStore, cooled_below: float = 40.0, stall_minutes: float = 20.0,
                  offline_after: float = 120.0, spools: SpoolStore | None = None, ha: Any = None,
-                 kwh_price: float = 0.0, printer_watts: float = 0.0, maintenance: Any = None, snapshot: Any = None) -> None:
+                 kwh_price: float = 0.0, printer_watts: float = 0.0, maintenance: Any = None, snapshot: Any = None,
+                 picture: Any = None, picture_minutes: float = 0.0) -> None:
         self.spools, self.ha, self.maintenance, self.snapshot = spools, ha, maintenance, snapshot
+        self.picture, self.picture_every = picture, max(0.0, float(picture_minutes)) * 60       # progress pictures: an async callable returning a JPEG, and how often
+        self._last_picture = 0.0
+        self._picture_task: asyncio.Task | None = None
         self.kwh_price, self.printer_watts = kwh_price, printer_watts
         self.events = JobEvents(cooled_below, stall_minutes)
         self.notifier, self.store, self.offline_after = notifier, store, offline_after
@@ -38,9 +45,30 @@ class JobTracker:
         events += fed
         if any(e["event"] == "started" for e in fed):
             self.trace = []                                   # a new print: its own graph
+            self._last_picture = float(st.get("updated_at") or time.time())          # its first progress picture comes after one interval
+            self.store.start_progress()
         self._sample_temps(st)
+        self._progress_picture(st)
         for ev in events:
             self._dispatch(ev)
+
+    def _progress_picture(self, st: dict[str, Any]) -> None:
+        """While printing, take a camera picture every `picture_every` seconds (in the background; never two at once)."""
+        t = st.get("updated_at")
+        if (not self.picture or self.picture_every <= 0 or st.get("state") != "printing" or isinstance(t, bool) or not isinstance(t, (int, float))
+                or t - self._last_picture < self.picture_every or (self._picture_task is not None and not self._picture_task.done())):
+            return
+        self._last_picture = float(t)
+        self._picture_task = asyncio.create_task(self._take_picture(int(t)))
+
+    async def _take_picture(self, t: int) -> None:
+        try:
+            data = await self.picture()
+        except Exception as err:                                  # a camera that will not answer must never disturb the print tracking
+            log.info("No progress picture: %s", err.__class__.__name__)
+            return
+        if data:
+            self.store.add_progress_picture(t, data)
 
     def _sample_temps(self, st: dict[str, Any]) -> None:
         """While a print is running, keep a temperature sample every TRACE_EVERY seconds (for that print's graph)."""
@@ -104,6 +132,7 @@ class JobTracker:
             if self.kwh_price > 0 and self.printer_watts > 0 and dur > 0:     # electricity: average draw x time x price per kWh
                 rec["energy_cost"] = round(dur / 3600 * self.printer_watts / 1000 * self.kwh_price, 2)
             self.store.add_print(rec)
+            self.store.finish_progress(rec["ended"])                            # the pictures taken during it, found again by its end time
             if self.trace:
                 self.store.save_trace(rec["ended"], self.trace)           # the print's temperature graph, found again by its end time
                 self.trace = []

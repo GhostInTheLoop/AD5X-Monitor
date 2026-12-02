@@ -589,6 +589,20 @@ def create_app(settings: Settings, backend: Backend | None = None, manage_backen
             raise HTTPException(404, "No picture")
         return Response(data, media_type="image/jpeg", headers={"X-Content-Type-Options": "nosniff"})
 
+    @app.get("/api/prints/pictures/{ts}")
+    async def print_pictures(ts: int):
+        times = backend.store.progress_times(ts)
+        if not times:
+            raise HTTPException(404, "No progress pictures")
+        return {"times": times}
+
+    @app.get("/api/prints/pictures/{ts}/{number}")
+    async def print_picture(ts: int, number: int):
+        data = backend.store.load_progress_picture(ts, number)
+        if not data or sniff_image_type(data) != "image/jpeg":
+            raise HTTPException(404, "No picture")
+        return Response(data, media_type="image/jpeg", headers={"X-Content-Type-Options": "nosniff"})
+
     @app.get("/api/prints/trace/{ts}")
     async def print_trace(ts: int):
         samples = backend.store.load_trace(ts)

@@ -9,6 +9,7 @@ import json
 import logging
 import os
 import re
+import shutil
 import tempfile
 import time
 from pathlib import Path
@@ -67,6 +68,8 @@ def accuracy(recs: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 SNAPSHOTS_KEPT = 60
+PROGRESS_MAX = 48         # progress pictures kept for one print
+PROGRESS_PRINTS = 10      # prints whose progress pictures are kept (the newest)
 TRACES_KEPT = 60          # temperature traces kept (one per print, the newest ones)
 TRACE_MAX_SAMPLES = 1500
 
@@ -122,6 +125,8 @@ class DataStore:
         self._previews: dict[str, bytes] = {}
         self._snaps: dict[int, bytes] = {}
         self._traces: dict[int, list[list[float]]] = {}
+        self._pics_now: list[tuple[int, bytes]] = []                 # progress pictures of the print that is running (memory mode)
+        self._pics: dict[int, list[tuple[int, bytes]]] = {}          # ...and of finished prints (memory mode)
         if self.dir:
             try:
                 self.dir.mkdir(parents=True, exist_ok=True)
@@ -241,7 +246,8 @@ class DataStore:
             "filament_g": round(sum(float(r.get("filament_g") or 0) for r in recs), 1),
             "cost": round(sum(float(r.get("filament_cost") or 0) + float(r.get("energy_cost") or 0) for r in recs), 2),
         }
-        items = [dict(r, snapshot=self.has_snapshot(r.get("ended")), trace=self.has_trace(r.get("ended"))) for r in list(reversed(recs))[: max(1, min(limit, 500))]]
+        items = [dict(r, snapshot=self.has_snapshot(r.get("ended")), trace=self.has_trace(r.get("ended")),
+                      pictures=len(self.progress_times(r.get("ended")))) for r in list(reversed(recs))[: max(1, min(limit, 500))]]
         return {"items": items, "totals": totals}
 
     def all_prints(self) -> list[dict[str, Any]]:
@@ -345,10 +351,107 @@ class DataStore:
             old.unlink(missing_ok=True)
         return True
 
+    # ---- progress pictures: a few camera pictures taken during a print, kept with it
+    # Files: progress/current/<number>_<time>.jpg while printing; when the print ends the folder becomes progress/<ended time>.
+    _PIC_NAME = re.compile(r"^(\d{3})_(\d{9,11})\.jpg$")
+
+    def _pic_files(self, folder: Path) -> list[tuple[int, int, Path]]:
+        out = []
+        try:
+            for p in folder.iterdir():
+                m = self._PIC_NAME.match(p.name)
+                if m and p.is_file():
+                    out.append((int(m.group(1)), int(m.group(2)), p))
+        except OSError:
+            pass
+        return sorted(out)
+
+    def start_progress(self) -> None:
+        """A new print: forget the pictures of the last one that never finished."""
+        self._pics_now = []
+        if self.dir and (self.dir / "progress" / "current").is_dir():
+            shutil.rmtree(self.dir / "progress" / "current", ignore_errors=True)
+
+    def add_progress_picture(self, t: Any, data: bytes) -> bool:
+        key = self._snap_key(t)
+        if key is None or not data or data[:2] != b"\xff\xd8":
+            return False
+        if not self.dir:
+            if len(self._pics_now) >= PROGRESS_MAX:
+                return False
+            self._pics_now.append((key, data))
+            return True
+        folder = self.dir / "progress" / "current"
+        files = self._pic_files(folder) if folder.is_dir() else []
+        if len(files) >= PROGRESS_MAX:
+            return False
+        folder.mkdir(parents=True, exist_ok=True)
+        self._atomic_write(folder / f"{(files[-1][0] + 1) if files else 1:03d}_{key}.jpg", data, binary=True)
+        return True
+
+    def finish_progress(self, ended: Any) -> int:
+        """The print ended: keep its pictures under its end time (if there are at least two). Returns how many were kept."""
+        key = self._snap_key(ended)
+        if not self.dir:
+            pics, self._pics_now = self._pics_now, []
+            if key is None or len(pics) < 2:
+                return 0
+            self._pics[key] = pics
+            while len(self._pics) > 3:
+                self._pics.pop(next(iter(self._pics)))
+            return len(pics)
+        folder = self.dir / "progress" / "current"
+        count = len(self._pic_files(folder)) if folder.is_dir() else 0
+        if key is None or count < 2:
+            shutil.rmtree(folder, ignore_errors=True)
+            return 0
+        target = self.dir / "progress" / str(key)
+        shutil.rmtree(target, ignore_errors=True)
+        try:
+            os.replace(folder, target)
+        except OSError:
+            shutil.rmtree(folder, ignore_errors=True)
+            return 0
+        kept = sorted((p for p in (self.dir / "progress").iterdir() if p.is_dir() and p.name.isdigit()), key=lambda p: p.stat().st_mtime, reverse=True)
+        for old in kept[PROGRESS_PRINTS:]:
+            shutil.rmtree(old, ignore_errors=True)
+        return count
+
+    def progress_times(self, ended: Any) -> list[int]:
+        """When each progress picture of a finished print was taken, oldest first ([] if it has none)."""
+        key = self._snap_key(ended)
+        if key is None:
+            return []
+        if not self.dir:
+            return [t for t, _ in self._pics.get(key, [])]
+        folder = self.dir / "progress" / str(key)
+        return [t for _, t, _ in self._pic_files(folder)] if folder.is_dir() else []
+
+    def load_progress_picture(self, ended: Any, number: Any) -> bytes | None:
+        """Picture number 1, 2, ... of a finished print."""
+        key = self._snap_key(ended)
+        if key is None or isinstance(number, bool) or not isinstance(number, int) or number < 1:
+            return None
+        if not self.dir:
+            pics = self._pics.get(key, [])
+            return pics[number - 1][1] if number <= len(pics) else None
+        folder = self.dir / "progress" / str(key)
+        files = self._pic_files(folder) if folder.is_dir() else []
+        if number > len(files):
+            return None
+        try:
+            return files[number - 1][2].read_bytes()
+        except OSError:
+            return None
+
     def clear_prints(self) -> None:
         self._mem.clear()
         self._snaps.clear()
         self._traces.clear()
+        self._pics.clear()
+        self._pics_now = []
+        if self.dir and (self.dir / "progress").is_dir():
+            shutil.rmtree(self.dir / "progress", ignore_errors=True)
         if self.dir and (self.dir / "traces").is_dir():
             for f in (self.dir / "traces").glob("*.json"):
                 f.unlink(missing_ok=True)
