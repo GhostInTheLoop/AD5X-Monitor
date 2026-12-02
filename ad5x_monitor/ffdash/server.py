@@ -22,7 +22,7 @@ from pydantic import BaseModel, Field
 from .events import ACTIVE
 from .export import prints_csv
 from .limits import BodyLimit
-from .snapshot import camera_problem, probe_camera
+from .snapshot import camera_error_text, camera_problem, probe_camera
 from .maintenance import MaintenanceError
 from .backend import IDLE_STATES, Backend, CommandError, make_backend, sniff_image_type
 from .config import Settings, is_loopback
@@ -441,6 +441,12 @@ def create_app(settings: Settings, backend: Backend | None = None, manage_backen
             log.warning("Camera: %s", reason)
         camera_logged[:] = [reason]
 
+    @app.post("/api/camera/start")
+    async def camera_start(request: Request):
+        """Ask the printer to start its camera stream (it can be off until asked)."""
+        need_control(request, "camera-start")
+        return {"ok": await backend.start_camera()}
+
     @app.get("/api/camera/check")
     async def camera_check():
         """Can the live view open the camera? Says why not, in plain words (the picture itself just breaks)."""
@@ -472,7 +478,7 @@ def create_app(settings: Settings, backend: Backend | None = None, manage_backen
         except Exception as err:
             await session.close()
             camera_slots.release()
-            note_camera(f"The camera could not be opened ({err.__class__.__name__})")
+            note_camera(camera_error_text(err, url))
             raise HTTPException(502, "Camera unavailable") from err
 
         async def stream():

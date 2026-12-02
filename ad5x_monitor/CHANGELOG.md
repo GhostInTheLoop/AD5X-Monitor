@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.17.7
+- **The camera card now asks the printer to start its camera stream.** A camera that accepts the connection but hangs up
+  ("ServerDisconnectedError") is usually switched off until asked. The app sends the printer's own stream-start command once
+  when the picture first fails, and again on **Try again** (never from the read-only view). The hang-up now has a plain
+  explanation instead of an error name. Docs corrected: a printer that takes time-lapse pictures does have a working camera.
+
 ## 0.17.6
 - "Printer rejected the command" now ends with the printer's own reason (taken from the warning the printer library logs
   when a command is refused), with the check code and serial number removed, instead of giving no clue.

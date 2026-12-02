@@ -44,6 +44,18 @@ def _where(url: str) -> str:
     return "".join(c for c in netloc if c.isprintable())[:60] or "that address"
 
 
+def camera_error_text(err: BaseException, url: str = "") -> str:
+    """A plain-words reason for a failed camera connection."""
+    if isinstance(err, asyncio.TimeoutError):
+        return "The camera did not answer in time"
+    if isinstance(err, aiohttp.ServerDisconnectedError):
+        return ("The camera accepted the connection but hung up without sending any video. Its stream may be switched off, busy with "
+                "another viewer, or only available while it is recording")
+    if isinstance(err, (aiohttp.ClientConnectorError, ConnectionError)):
+        return f"Could not connect to the camera at {_where(url)} (is it switched on, and is its port reachable?)"
+    return f"The camera connection failed ({err.__class__.__name__})"
+
+
 def camera_problem(status: int, content_type: str) -> str:
     """Why a camera's answer cannot be used for the live view ("" when it can)."""
     if status != 200:
@@ -64,12 +76,8 @@ async def probe_camera(url: str) -> tuple[bool, str]:
             async with session.get(url) as resp:
                 reason = camera_problem(resp.status, resp.headers.get("Content-Type", ""))
                 return (not reason), reason
-    except asyncio.TimeoutError:
-        return False, "The camera did not answer in time"
-    except (aiohttp.ClientConnectorError, ConnectionError):
-        return False, f"Could not connect to the camera at {_where(url)} (is it switched on, and is its port reachable?)"
-    except (aiohttp.ClientError, OSError, ValueError) as err:
-        return False, f"The camera connection failed ({err.__class__.__name__})"
+    except (asyncio.TimeoutError, aiohttp.ClientError, OSError, ValueError) as err:
+        return False, camera_error_text(err, url)
 
 
 async def capture_jpeg(url: str) -> bytes | None:
