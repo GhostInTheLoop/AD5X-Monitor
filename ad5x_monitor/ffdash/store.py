@@ -152,6 +152,41 @@ class DataStore:
         except OSError as err:
             self.health.failed("the print log could not be saved", err)
 
+    PRINT_FIELDS = {"ended": int, "started": int, "file": str, "result": str, "duration_s": (int, float), "progress": (int, float),
+                    "filament_g": (int, float), "error_code": str, "filament_cost": (int, float), "energy_cost": (int, float)}
+
+    @classmethod
+    def clean_print(cls, rec: Any) -> dict[str, Any] | None:
+        """A print record that is safe to keep (only known fields of the right type), or None if it is not usable."""
+        if not isinstance(rec, dict):
+            return None
+        out: dict[str, Any] = {}
+        for key, kind in cls.PRINT_FIELDS.items():
+            v = rec.get(key)
+            if v is None or isinstance(v, bool) or not isinstance(v, kind):
+                continue
+            if isinstance(v, float) and v != v:
+                continue
+            out[key] = v[:300] if isinstance(v, str) else v
+        mapping = rec.get("mapping")
+        if isinstance(mapping, dict):
+            ok = {str(k)[:3]: v for k, v in mapping.items() if isinstance(v, int) and not isinstance(v, bool) and 1 <= v <= 4}
+            if ok and len(ok) <= 16:
+                out["mapping"] = ok
+        if not isinstance(out.get("ended"), int) or not 0 < out["ended"] < 10 ** 11 or out.get("result") not in ("finished", "cancelled", "failed"):
+            return None
+        return out
+
+    def replace_prints(self, recs: list[Any]) -> int:
+        """Replace the whole print log with these records (unusable ones are skipped). Returns how many were kept."""
+        clean = [r for r in (self.clean_print(x) for x in recs[-self.max_prints:]) if r is not None]
+        p = self._prints_path
+        if not p:
+            self._mem = clean[-200:]
+        else:
+            self._atomic_write(p, "".join(json.dumps(r) + "\n" for r in clean))
+        return len(clean)
+
     def _read_prints(self) -> list[dict[str, Any]]:
         p = self._prints_path
         if not p:

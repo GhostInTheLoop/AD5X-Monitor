@@ -118,7 +118,7 @@ class RealBackend:
         self._status: dict[str, Any] = {"connected": False, "error": "Connecting...", "state": "unknown"}
         self._raw: Any = None
         self.health = StorageHealth(bool(settings.data_dir))
-        self._store = DataStore(settings.data_dir or None, health=self.health)
+        self._store = self.store = DataStore(settings.data_dir or None, health=self.health)
         self.spools = SpoolStore(settings.data_dir or None, settings.spool_low_g, health=self.health)
         self._history: deque[dict[str, Any]] = deque(self._store.load_history(), maxlen=HISTORY_LEN)
         self._last_save = 0.0
@@ -707,7 +707,7 @@ class MockBackend:
         self.total_layers = 240
         self.calls: list[tuple] = []
         self.health = StorageHealth(bool(settings.data_dir))
-        self._store = DataStore(settings.data_dir or None, health=self.health)
+        self._store = self.store = DataStore(settings.data_dir or None, health=self.health)
         self.spools = SpoolStore(settings.data_dir or None, settings.spool_low_g, health=self.health)
         self.maintenance = MaintenanceStore(self._store)
         self._ha = HomeAssistant(settings.ha_token, settings.ha_api, spools=self.spools, low_g=settings.spool_low_g, maintenance=self.maintenance)

@@ -157,6 +157,14 @@
       <div id="drop-hint" class="muted control-only">Drop a sliced .3mf or .gcode file here to send it to the printer.</div>
       <ul id="files" class="files"></ul>
     </section>
+
+    <section class="card wide" id="card-backup" aria-labelledby="h-backup">
+      <div class="job-head"><h2 id="h-backup">Backup</h2>
+        <div class="head-actions"><a class="btn btn-ghost" id="backup-download" href="api/backup" download="ad5x-monitor-backup.json">Download backup</a><button class="btn btn-ghost control-only" id="backup-restore" type="button">Restore…</button></div>
+      </div>
+      <div class="muted">One file with your spools, maintenance jobs and print history. Keep a copy somewhere safe; restoring it brings them all back.</div>
+      <input type="file" id="backup-file" accept=".json,application/json" hidden>
+    </section>
   </main>
 
   <dialog id="login-dlg">

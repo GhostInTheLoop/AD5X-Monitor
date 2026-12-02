@@ -26,6 +26,7 @@ from .limits import BodyLimit
 from .camerahub import CameraHub, CameraUnavailable
 from .snapshot import diagnose_camera
 from .maintenance import MaintenanceError
+from . import backup as backup_file
 from .backend import IDLE_STATES, Backend, CommandError, make_backend, sniff_image_type
 from .config import Settings, is_loopback
 from .slicer import SlicerFolder
@@ -596,6 +597,32 @@ def create_app(settings: Settings, backend: Backend | None = None, manage_backen
     async def prints_export():
         return Response(prints_csv(backend.all_prints()), media_type="text/csv; charset=utf-8",
                         headers={"Content-Disposition": 'attachment; filename="ad5x-prints.csv"', "Cache-Control": "no-store"})
+
+    # ---- one backup file for everything worth keeping (spools, maintenance, print history)
+    @app.get("/api/backup")
+    async def download_backup():
+        data = backup_file.make(backend.spools, backend.maintenance, backend.store)
+        return Response(json.dumps(data), media_type="application/json",
+                        headers={"Content-Disposition": 'attachment; filename="ad5x-monitor-backup.json"', "Cache-Control": "no-store"})
+
+    @app.post("/api/backup/check")
+    async def check_backup(request: Request):
+        need_control(request, "check-backup")
+        try:
+            return backup_file.check(await capped_json(request, MAX_BODY))
+        except backup_file.BackupError as err:
+            raise HTTPException(err.status, str(err)) from err
+
+    @app.post("/api/backup/restore")
+    async def restore_backup(request: Request):
+        need_control(request, "restore-backup")
+        data = await capped_json(request, MAX_BODY)
+        if data.get("confirm") is not True:
+            raise HTTPException(400, "Restoring requires confirm=true")
+        try:
+            return backup_file.restore(data.get("backup"), backend.spools, backend.maintenance, backend.store)
+        except backup_file.BackupError as err:
+            raise HTTPException(err.status, str(err)) from err
 
     @app.delete("/api/prints")
     async def clear_prints(request: Request):

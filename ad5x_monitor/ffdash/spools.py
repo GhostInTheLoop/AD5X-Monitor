@@ -386,6 +386,35 @@ class SpoolStore:
     def in_slot(self, slot: int | None) -> dict[str, Any] | None:
         return next((s for s in self.spools.values() if slot and s["slot"] == slot), None)
 
+    # ------------------------------------------------------------ whole-store backup (spools and their usage log)
+    def export_all(self) -> dict[str, Any]:
+        with self._lock:
+            return {"spools": [dict(s) for s in self.spools.values()], "usage": list(self.usage[-MAX_USAGE:])}
+
+    @staticmethod
+    def check_all(data: Any) -> int:
+        """How many spools `restore_all` would keep from this data. Raises SpoolError if it is not a spool list at all."""
+        if not isinstance(data, dict) or not isinstance(data.get("spools"), list) or len(data["spools"]) > MAX_SPOOLS:
+            raise SpoolError("The backup's spool list is not valid (at most %d spools)" % MAX_SPOOLS)
+        probe = SpoolStore(None)
+        probe._ingest(data)
+        return len(probe.spools)
+
+    def restore_all(self, data: dict[str, Any]) -> int:
+        """Replace every spool and the usage log. The current list is backed up first, so this can be undone."""
+        self.check_all(data)
+        with self._lock:
+            try:
+                self._backup(force=True)
+            except Exception as err:
+                log.warning("Could not make a backup of the spools: %s", err.__class__.__name__)
+            self.plan = None
+            self._ingest(data)
+            self.active = None
+            self.notice = None
+            self._save()
+            return len(self.spools)
+
     # ------------------------------------------------------------ export / import
     def export(self) -> dict[str, Any]:
         with self._lock:

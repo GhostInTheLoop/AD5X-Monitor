@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.21.0
+- **Backup and restore.** A new **Backup** card downloads one file with your spools (and their usage log), maintenance jobs and
+  hours, and print history, and **Restore…** loads it back. The file is checked completely before anything changes, you are shown
+  what it holds and asked to confirm, and the current spool list is backed up first. A damaged or foreign file changes nothing.
+  Camera pictures and the temperature graph are not included.
+
 ## 0.20.0
 - **New alert: `heater_lost`.** The existing `stalled` alert watches progress; this one watches the heaters. While a print is
   running, if the nozzle or the bed stays at least 25 °C under its target for 90 seconds, you get one alert (with the heater,

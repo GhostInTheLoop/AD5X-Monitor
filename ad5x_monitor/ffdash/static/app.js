@@ -917,6 +917,25 @@ $("spool-import-file").addEventListener("change", async (e) => {
   loadSpools();
 });
 
+// ------------------------------------------------------------ backup
+$("backup-restore").addEventListener("click", () => $("backup-file").click());
+$("backup-file").addEventListener("change", async (e) => {
+  const file = e.target.files[0]; e.target.value = ""; if (!file) return;
+  if (file.size > 4 * 1024 * 1024) return toast("That file is too large to be a backup", true);
+  let backup; try { backup = JSON.parse(await file.text()); } catch (_) { return toast("That file is not valid JSON", true); }
+  let found;
+  try { found = await api("api/backup/check", backup); } catch (er) { if (er.status !== 401) toast(er.message, true); return; }
+  const made = backup.created ? ` made ${new Date(backup.created * 1000).toLocaleString()}` : "";
+  const body = h("div", {}, h("p", {}, `This backup${made} holds ${found.spools} spool(s), ${found.jobs} maintenance job(s) and ${found.prints} print(s).`),
+    h("p", { class: "muted", text: "Restoring replaces your current spools, maintenance jobs and print history with these. The current spool list is backed up first (see Spools → Backups…); download a backup of everything now if you may want the current data back." }));
+  if (!(await confirmDialog("Restore this backup?", body, "Restore", true))) return;
+  try {
+    const r = await api("api/backup/restore", { confirm: true, backup });
+    toast(`Restored ${r.spools} spool(s), ${r.jobs} job(s) and ${r.prints} print(s)`);
+  } catch (er) { if (er.status !== 401) toast(er.message, true); }
+  loadSpools(); loadMaintenance(); loadHistory();
+});
+
 // "needs X g, spool has Y g" lines for the send / start dialogs
 function needsNote(grams, slotId) {
   const sp = state.spools.find((x) => x.slot === slotId && !x.archived);
