@@ -175,6 +175,11 @@ and has a **Try again** button (it does not keep retrying by itself). The same r
   with the option **Camera stream address**, for example `http://192.168.1.50:8080/?action=stream`. It must give a live
   **MJPEG** picture over plain `http`/`https`, without a user name or password in the address. Cameras that only offer RTSP or
   need a login are not supported. Test the address in a browser on your computer first: you should see live video.
+- **Run camera tests**: the button next to the message tries the usual ways a printer camera can be reached and shows each
+  result: whether ports 8080, 80 and 8554 answer, the live stream (twice, in two versions of the web protocol), a single
+  picture, and the camera's own start page. Only the printer's own address (or the camera you configured) is contacted, the
+  tests change nothing, and the same results are written to the add-on log as `Camera test: ...`. If a single picture works but
+  the stream does not, tell me: I can show a refreshing picture instead of live video.
 - **The camera answered with HTTP 404** or **not with a video stream**: something answered at that address but it is not the
   camera's video. Open the address in a browser on your computer to see what it is, and tell me.
 - **The camera did not answer in time**: it is slow or busy; try again.

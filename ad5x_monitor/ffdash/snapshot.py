@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import logging
 
+from typing import Any
 from urllib.parse import urlparse
 
 import aiohttp
@@ -78,6 +79,63 @@ async def probe_camera(url: str) -> tuple[bool, str]:
                 return (not reason), reason
     except (asyncio.TimeoutError, aiohttp.ClientError, OSError, ValueError) as err:
         return False, camera_error_text(err, url)
+
+
+async def _port_open(host: str, port: int, timeout: float) -> bool:
+    try:
+        _, writer = await asyncio.wait_for(asyncio.open_connection(host, port), timeout)
+    except (OSError, asyncio.TimeoutError):
+        return False
+    writer.close()
+    return True
+
+
+async def _try_get(url: str, version: Any, timeout: float, want: str) -> tuple[bool, str]:
+    """One test request. `want` is "stream" (video should start), "jpeg" (one picture) or "any". Never raises."""
+    try:
+        client_timeout = aiohttp.ClientTimeout(total=None, sock_connect=timeout, sock_read=timeout)
+        async with aiohttp.ClientSession(timeout=client_timeout, version=version) as session:
+            async with session.get(url) as resp:
+                ctype = "".join(c for c in resp.headers.get("Content-Type", "") if c.isprintable())[:50] or "no content type"
+                head = f"HTTP {resp.status}, {ctype}"
+                if resp.status != 200:
+                    return False, head
+                if want == "any":
+                    return True, head
+                buf = b""
+                async for chunk in resp.content.iter_chunked(8192):
+                    buf += chunk
+                    if first_frame(buf) is not None:
+                        return True, f"{head}, a picture of {len(first_frame(buf)) // 1024 + 1} KB arrived"
+                    if len(buf) > MAX_READ:
+                        break
+                return False, f"{head}, but no picture arrived"
+    except aiohttp.ServerDisconnectedError:
+        return False, "The camera hung up without answering"                  # neutral: this test may not be asking for video
+    except (asyncio.TimeoutError, aiohttp.ClientError, OSError, ValueError) as err:
+        return False, camera_error_text(err, url)
+
+
+async def diagnose_camera(host: str, port: int = 8080, other_ports: tuple[int, ...] = (80, 8554), timeout: float = 4.0) -> list[dict[str, Any]]:
+    """Try the usual ways a printer camera can be reached and report each result in plain words. Only `host` is contacted."""
+    if not host:
+        return [{"test": "Camera address", "ok": False, "result": "The printer's address is not known yet"}]
+    out: list[dict[str, Any]] = []
+    ports = (port, *other_ports)
+    opened = await asyncio.gather(*[_port_open(host, p, min(timeout, 2.0)) for p in ports])
+    for p, is_open in zip(ports, opened):
+        out.append({"test": f"Port {p}", "ok": is_open, "result": "accepts connections" if is_open else "does not answer"})
+    if opened[0]:
+        base = f"http://{host}:{port}"
+        for label, path, version, want in (
+            ("Live stream (HTTP/1.1)", "/?action=stream", aiohttp.HttpVersion11, "stream"),
+            ("Live stream (HTTP/1.0)", "/?action=stream", aiohttp.HttpVersion10, "stream"),
+            ("Single picture", "/?action=snapshot", aiohttp.HttpVersion11, "jpeg"),
+            ("Camera start page", "/", aiohttp.HttpVersion11, "any"),
+        ):
+            ok, result = await _try_get(base + path, version, timeout, want)
+            out.append({"test": label, "ok": ok, "result": result})
+    return out
 
 
 async def capture_jpeg(url: str) -> bytes | None:

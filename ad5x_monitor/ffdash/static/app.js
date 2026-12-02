@@ -464,6 +464,15 @@ $("cam").addEventListener("error", async () => {
   $("cam-msg-text").textContent = reason;
   $("cam-msg").hidden = false;
 });
+$("cam-test").addEventListener("click", async () => {      // tries the usual ways to reach the camera and says what each one does
+  const list = $("cam-diag"), button = $("cam-test");
+  button.disabled = true; list.hidden = false; list.replaceChildren(h("li", { text: "Testing the camera (this takes a few seconds)…" }));
+  try {
+    const d = await api("api/camera/diagnose");
+    list.replaceChildren(...d.results.map((r) => h("li", { class: r.ok ? "" : "short", text: `${r.ok ? "✓" : "✗"} ${r.test}: ${r.result}` })));
+  } catch (e) { list.replaceChildren(h("li", { class: "short", text: e.message })); }
+  button.disabled = false;
+});
 $("cam-retry").addEventListener("click", async () => {
   $("cam-msg").hidden = true;
   if (!state.cfg.read_only) await startCamera();

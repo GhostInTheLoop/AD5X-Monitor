@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.17.8
+- **Run camera tests.** A button on the Camera card tries the usual ways to reach the camera (which ports answer, the live
+  stream in two protocol versions, a single picture, the camera's start page) and lists what each one does, so a camera that
+  will not stream can be understood. Read-only, contacts only the printer or the configured camera, and is also logged.
+
 ## 0.17.7
 - **The camera card now asks the printer to start its camera stream.** A camera that accepts the connection but hangs up
   ("ServerDisconnectedError") is usually switched off until asked. The app sends the printer's own stream-start command once

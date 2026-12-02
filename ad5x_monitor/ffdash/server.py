@@ -9,6 +9,7 @@ import json
 import logging
 import re
 import time
+from urllib.parse import urlparse
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -22,7 +23,7 @@ from pydantic import BaseModel, Field
 from .events import ACTIVE
 from .export import prints_csv
 from .limits import BodyLimit
-from .snapshot import camera_error_text, camera_problem, probe_camera
+from .snapshot import camera_error_text, camera_problem, diagnose_camera, probe_camera
 from .maintenance import MaintenanceError
 from .backend import IDLE_STATES, Backend, CommandError, make_backend, sniff_image_type
 from .config import Settings, is_loopback
@@ -446,6 +447,22 @@ def create_app(settings: Settings, backend: Backend | None = None, manage_backen
         """Ask the printer to start its camera stream (it can be off until asked)."""
         need_control(request, "camera-start")
         return {"ok": await backend.start_camera()}
+
+    diagnose_lock = asyncio.Lock()
+    diagnosed_at = [0.0]
+
+    @app.get("/api/camera/diagnose")
+    async def camera_diagnose():
+        """Try the usual ways to reach the camera and say what happens (only the printer or the configured camera is contacted)."""
+        host = (urlparse(backend.camera_url).hostname if backend.camera_url else "") or getattr(backend, "host", "") or ""
+        port = (urlparse(backend.camera_url).port if backend.camera_url else None) or 8080
+        if diagnose_lock.locked() or time.monotonic() - diagnosed_at[0] < 3.0:
+            raise HTTPException(429, "A camera test is already running; wait a moment")
+        async with diagnose_lock:
+            results = await diagnose_camera(host, port)
+            diagnosed_at[0] = time.monotonic()
+        log.info("Camera test: " + "; ".join(f"{r['test']}: {r['result']}" for r in results))
+        return {"host": host, "results": results}
 
     @app.get("/api/camera/check")
     async def camera_check():
