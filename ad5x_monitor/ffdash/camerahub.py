@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 import weakref
 from collections.abc import AsyncIterator
 
@@ -30,8 +31,11 @@ class CameraUnavailable(Exception):
 
 
 class CameraHub:
-    def __init__(self, max_viewers: int = 3, queue_size: int = 64, start_timeout: float = 8.0) -> None:
-        self.max_viewers, self.queue_size, self.start_timeout = max_viewers, queue_size, start_timeout
+    def __init__(self, max_viewers: int = 3, queue_size: int = 64, start_timeout: float = 8.0, lease_seconds: float = 10.0) -> None:
+        self.max_viewers, self.queue_size, self.start_timeout, self.lease_seconds = max_viewers, queue_size, start_timeout, lease_seconds
+        self.last_viewer: dict | None = None                         # what happened to the most recent live-video viewer (for the card)
+        self._lease_until = 0.0
+        self._reaper: asyncio.Task | None = None
         self._lock = asyncio.Lock()
         self._viewers: set[asyncio.Queue] = set()
         self._task: asyncio.Task | None = None
@@ -68,19 +72,54 @@ class CameraHub:
             return self._ctype or "", stream
 
     async def _iterate(self, queue: asyncio.Queue) -> AsyncIterator[bytes]:
+        began, sent, ended_by = time.monotonic(), 0, "viewer"
         try:
             while True:
                 chunk = await queue.get()
                 if chunk is None:
+                    ended_by = "camera"
                     return
+                sent += len(chunk)
                 yield chunk
         finally:
+            self.last_viewer = {"seconds": round(time.monotonic() - began, 1), "kilobytes": sent // 1024, "ended_by": ended_by}
+            log.info("A camera viewer left after %.1f s and %d KB (ended by the %s)", time.monotonic() - began, sent // 1024, ended_by)
             self._release(queue)
 
     def _release(self, queue: asyncio.Queue) -> None:
         self._viewers.discard(queue)
+        if not self._viewers and time.monotonic() >= self._lease_until:
+            self._stop()                                             # the last viewer left (and nobody is polling pictures): let go of the camera
+
+    # ---- single pictures, for a browser that cannot play the live stream (a picture that is refreshed about once a second)
+    async def frame(self, url: str, wait: float = 3.0) -> bytes:
+        """The newest picture. Keeps the one camera connection open while pictures keep being asked for (the lease), then lets go."""
+        async with self._lock:
+            if not self.active or self._url != url:
+                await self._start(url)
+            self._lease_until = time.monotonic() + self.lease_seconds
+            if self._reaper is None or self._reaper.done():
+                self._reaper = asyncio.create_task(self._reap(), name="camera-hub-lease")
+        deadline = time.monotonic() + wait
+        while self._frame is None and self.active and time.monotonic() < deadline:
+            await asyncio.sleep(0.05)
+        if self._frame is None:
+            raise CameraUnavailable("The camera did not send a picture in time")
+        return self._frame
+
+    def release(self) -> bool:
+        """Let go of the camera if nobody is watching live (so that something else, such as the camera tests, can have it)."""
+        if self._viewers:
+            return False
+        self._lease_until = 0.0
+        self._stop()
+        return True
+
+    async def _reap(self) -> None:
+        while time.monotonic() < self._lease_until:
+            await asyncio.sleep(max(0.05, self._lease_until - time.monotonic()))
         if not self._viewers:
-            self._stop()                                             # the last viewer left: let go of the camera
+            self._stop()
 
     # ---- the one upstream connection
     def _stop(self) -> None:

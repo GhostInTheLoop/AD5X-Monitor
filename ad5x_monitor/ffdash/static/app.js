@@ -433,36 +433,68 @@ function drawChart(hist) {
 }
 
 // ------------------------------------------------------------ camera
-const camera = { failed: false, asked: false };           // set when the picture would not load, so that it is not retried every two seconds
+const camera = { failed: false, asked: false, snapshots: false, errors: 0, timer: null };
 function setupCamera(st) {
   const card = $("card-cam"), img = $("cam");
   card.hidden = !st.caps.camera;
-  const want = st.caps.camera && !document.hidden && !camera.failed;
+  const want = st.caps.camera && !document.hidden && !camera.failed && !camera.snapshots;
   if (want && !img.getAttribute("src")) img.src = "api/camera";
-  if (!want && img.getAttribute("src")) img.removeAttribute("src"); // frees the proxy slot
+  if (!want && !camera.snapshots && img.getAttribute("src")) img.removeAttribute("src"); // frees the proxy slot
 }
 document.addEventListener("visibilitychange", () => { if (state.status) setupCamera(state.status); });
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 async function startCamera() {                 // the printer's camera stream can be off until it is asked to start
   try { await api("api/camera/start", {}); await pause(2500); } catch (_) { /* read-only, or the printer did not answer: just try again */ }
 }
+function showCameraNote(text, withTests) {
+  $("cam-msg-text").textContent = text; $("cam-msg").hidden = false; $("cam-test").hidden = !withTests;
+}
+// When live video will not play (the camera works, but the video does not reach this browser), show a picture that is refreshed
+// about once a second instead. It uses the same single connection to the camera.
+function startSnapshots(why) {
+  camera.snapshots = true; camera.errors = 0;
+  const img = $("cam");
+  img.hidden = false;
+  showCameraNote(`Live video would not play${why ? " (" + why + ")" : ""}, so this picture refreshes about once a second.`, true);
+  const tick = () => {
+    if (!camera.snapshots) return;
+    if (document.hidden) { camera.timer = setTimeout(tick, 1000); return; }
+    img.src = "api/camera/frame?t=" + Date.now();
+  };
+  img.onload = () => { camera.errors = 0; camera.timer = setTimeout(tick, 1000); };
+  tick();
+}
+function stopSnapshots() {
+  camera.snapshots = false; clearTimeout(camera.timer);
+  $("cam").onload = null;
+}
+async function cameraWhy() {                  // what the server saw, in a few words
+  try {
+    const r = await api("api/camera/check");
+    if (!r.ok) return r.reason || "";
+    const v = r.last_viewer;
+    return v ? `the live video ran for ${v.seconds} s and ${v.kilobytes} KB, then ${v.ended_by === "camera" ? "the camera ended it" : "the browser ended it"}` : "";
+  } catch (_) { return ""; }
+}
 $("cam").addEventListener("error", async () => {
-  $("cam").removeAttribute("src"); $("cam").hidden = true;
+  const img = $("cam");
+  if (camera.snapshots) {                       // a refreshed picture failed: try a few times, then say why
+    camera.errors += 1;
+    if (camera.errors < 3) { camera.timer = setTimeout(() => { img.src = "api/camera/frame?t=" + Date.now(); }, 1500); return; }
+    stopSnapshots(); img.removeAttribute("src"); img.hidden = true; camera.failed = true;
+    showCameraNote((await cameraWhy()) || "The camera did not send a picture.", true);
+    return;
+  }
+  img.removeAttribute("src"); img.hidden = true;
   if (!camera.asked && !state.cfg.read_only) {   // first failure: ask the printer to start the stream, then try once more
     camera.asked = true;
     await startCamera();
-    $("cam").hidden = false;
+    img.hidden = false;
     if (state.status) setupCamera(state.status);
     return;
   }
-  camera.failed = true;
-  let reason = "The camera could not be opened.";
-  try {
-    const r = await api("api/camera/check");
-    reason = r.ok ? "The camera stopped sending a picture." : (r.reason || reason);
-  } catch (_) { /* keep the general message */ }
-  $("cam-msg-text").textContent = reason;
-  $("cam-msg").hidden = false;
+  const why = await cameraWhy();                // the live video failed twice: fall back to a refreshing picture
+  startSnapshots(why);
 });
 $("cam-test").addEventListener("click", async () => {      // tries the usual ways to reach the camera and says what each one does
   const list = $("cam-diag"), button = $("cam-test");
@@ -475,8 +507,9 @@ $("cam-test").addEventListener("click", async () => {      // tries the usual wa
 });
 $("cam-retry").addEventListener("click", async () => {
   $("cam-msg").hidden = true;
+  stopSnapshots(); $("cam").removeAttribute("src");
   if (!state.cfg.read_only) await startCamera();
-  camera.failed = false; $("cam").hidden = false;
+  camera.failed = false; camera.asked = true; $("cam").hidden = false;
   if (state.status) setupCamera(state.status);
 });
 
