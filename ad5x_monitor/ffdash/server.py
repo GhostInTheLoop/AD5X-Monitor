@@ -23,7 +23,8 @@ from pydantic import BaseModel, Field
 from .events import ACTIVE
 from .export import prints_csv
 from .limits import BodyLimit
-from .snapshot import camera_error_text, camera_problem, diagnose_camera, probe_camera
+from .camerahub import CameraHub, CameraUnavailable
+from .snapshot import diagnose_camera, probe_camera
 from .maintenance import MaintenanceError
 from .backend import IDLE_STATES, Backend, CommandError, make_backend, sniff_image_type
 from .config import Settings, is_loopback
@@ -187,7 +188,10 @@ def create_app(settings: Settings, backend: Backend | None = None, manage_backen
 
     def session_ok(request: Request) -> bool:
         return valid_token(settings, request.cookies.get(COOKIE), revoked=revoked)
-    camera_slots = asyncio.Semaphore(3)
+    # One hub per backend, not per app: the read-only view is a second app on the same printer, and a one-viewer camera must still
+    # see only one connection. It also lets a snapshot reuse the live picture instead of opening another connection.
+    camera_hub = getattr(backend, "camera_hub", None) or CameraHub(max_viewers=3)
+    backend.camera_hub = camera_hub
     store = UploadStore(settings.max_upload_mb * 1024 * 1024)
     slicer = SlicerFolder(settings.slicer_dir, settings.max_upload_mb * 1024 * 1024)
     presets = {n: (min(t, settings.max_nozzle), min(b, settings.max_bed)) for n, (t, b) in PRESETS.items()}
@@ -461,12 +465,16 @@ def create_app(settings: Settings, backend: Backend | None = None, manage_backen
         async with diagnose_lock:
             results = await diagnose_camera(host, port)
             diagnosed_at[0] = time.monotonic()
+        if camera_hub.active:                                  # these tests open extra connections, which a one-viewer camera may refuse
+            results.insert(0, {"test": "Live view", "ok": True, "result": "is using the camera right now, so the other tests below may be refused"})
         log.info("Camera test: " + "; ".join(f"{r['test']}: {r['result']}" for r in results))
         return {"host": host, "results": results}
 
     @app.get("/api/camera/check")
     async def camera_check():
         """Can the live view open the camera? Says why not, in plain words (the picture itself just breaks)."""
+        if camera_hub.active:                                  # somebody is watching: the camera is plainly working (and a second connection would disturb it)
+            return {"ok": True, "reason": ""}
         ok, reason = await probe_camera(backend.camera_url)
         note_camera(reason)
         return {"ok": ok, "reason": reason}
@@ -476,38 +484,14 @@ def create_app(settings: Settings, backend: Backend | None = None, manage_backen
         url = backend.camera_url
         if not url:
             raise HTTPException(404, "No camera")
-        if camera_slots.locked():
-            raise HTTPException(429, "Too many camera viewers")
-        await camera_slots.acquire()
-        session = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=None, sock_connect=5, sock_read=15))
-        try:
-            upstream = await session.get(url)
-            ctype = upstream.headers.get("Content-Type", "")
-            problem = camera_problem(upstream.status, ctype)
-            if problem:
-                upstream.release()
-                note_camera(problem)
-                raise HTTPException(502, "Camera unavailable")
-        except HTTPException:
-            await session.close()
-            camera_slots.release()
-            raise
-        except Exception as err:
-            await session.close()
-            camera_slots.release()
-            note_camera(camera_error_text(err, url))
-            raise HTTPException(502, "Camera unavailable") from err
-
-        async def stream():
-            try:
-                async for chunk in upstream.content.iter_chunked(16384):
-                    yield chunk
-            finally:
-                upstream.release()
-                await session.close()
-                camera_slots.release()
-
-        return StreamingResponse(stream(), media_type=ctype)
+        try:                                                     # every viewer shares one connection to the camera (see camerahub.py)
+            ctype, stream = await camera_hub.attach(url)
+        except CameraUnavailable as err:
+            if err.status != 429:
+                note_camera(err.reason)
+            raise HTTPException(err.status, err.reason if err.status == 429 else "Camera unavailable") from err
+        note_camera("")
+        return StreamingResponse(stream, media_type=ctype)
 
     # ---- management
     @app.post("/api/job/pause")
