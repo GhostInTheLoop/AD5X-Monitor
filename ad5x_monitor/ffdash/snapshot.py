@@ -81,6 +81,19 @@ async def probe_camera(url: str) -> tuple[bool, str]:
         return False, camera_error_text(err, url)
 
 
+def split_frame(buffer: bytes) -> tuple[bytes | None, bytes]:
+    """The first complete JPEG in `buffer` and what follows it; (None, what is worth keeping) if there is no complete one yet."""
+    start = buffer.find(_SOI)
+    while start >= 0:
+        end = buffer.find(_EOI, start + len(_SOI))
+        if end < 0:
+            return None, buffer[start:]                              # the frame has not fully arrived yet
+        if end + 2 - start > 200:
+            return buffer[start:end + 2], buffer[end + 2:]
+        start = buffer.find(_SOI, start + 1)
+    return None, buffer[-3:]                                          # keep a possible start marker that was cut in two
+
+
 async def _port_open(host: str, port: int, timeout: float) -> bool:
     try:
         _, writer = await asyncio.wait_for(asyncio.open_connection(host, port), timeout)

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.17.9
+- **Camera: one shared connection, and far fewer probes.** The camera test showed the stream itself works but the camera
+  serves one viewer at a time, and the app was getting in its own way: it asked the camera "are you there?" on every status
+  update (every few seconds), and opened a separate connection for each viewer, snapshot and test. Now all viewers (tabs, the
+  read-only view) share one connection, which is opened for the first viewer and closed when the last leaves; a snapshot
+  reuses the live picture; the existence check runs at most every ten minutes and never when the printer reports a camera.
+
 ## 0.17.8
 - **Run camera tests.** A button on the Camera card tries the usual ways to reach the camera (which ports answer, the live
   stream in two protocol versions, a single picture, the camera's start page) and lists what each one does, so a camera that

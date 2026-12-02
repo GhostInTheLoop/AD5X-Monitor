@@ -131,6 +131,7 @@ class RealBackend:
                                kwh_price=settings.kwh_price, printer_watts=settings.printer_watts, snapshot=self._take_snapshot)
         self._lib_warnings = _LibraryWarnings()
         self._camera_asked = -1e9
+        self._detected_camera: tuple[str, float] = ("", -1e9)
         self._link_up = False   # currently talking to the printer
         self._was_up = False    # has ever talked to the printer
         self._fails = 0
@@ -210,10 +211,7 @@ class RealBackend:
                 self._client.cache_details(info)
                 self._raw = info
                 if not getattr(info, "camera_stream_url", ""):
-                    try:
-                        info.camera_stream_url = await self._client.detect_camera_stream()
-                    except Exception:  # camera is optional
-                        pass
+                    info.camera_stream_url = await self._detect_camera(info)
                 self._status = self._sanitize(info)
                 self._with_camera_option(self._status)
                 self.camera_url = self._camera_url(info)
@@ -285,6 +283,26 @@ class RealBackend:
             raise RuntimeError("The printer did not report a serial number; set it in the settings")
         self.host, self.serial = pick.ip, self.serial or pick.serial
         log.info("Found %s '%s' at %s", pick.model, pick.name, pick.ip)
+
+    CAMERA_PROBE_EVERY = 600.0
+
+    async def _detect_camera(self, info: Any) -> str:
+        """Look for a camera on a printer that does not report one: at most every ten minutes, never when it says it has one.
+
+        The library's probe asks the camera for its stream, and many cameras serve only one viewer at a time, so probing on
+        every poll (every few seconds) kept taking the camera away from the person trying to watch it.
+        """
+        if getattr(info, "has_camera", False):
+            return ""                                           # it has one: the usual address is used (see _camera_url)
+        url, at = self._detected_camera
+        if time.monotonic() - at < self.CAMERA_PROBE_EVERY:
+            return url
+        try:
+            url = await self._client.detect_camera_stream()
+        except Exception:  # camera is optional
+            url = ""
+        self._detected_camera = (url, time.monotonic())
+        return url
 
     def _with_camera_option(self, st: dict[str, Any]) -> dict[str, Any]:
         """A camera set in the options is offered even if the printer itself reports none."""
@@ -414,7 +432,8 @@ class RealBackend:
         """A print ended: keep one camera picture of it (if there is a camera)."""
         url = self.camera_url
         if url and rec.get("ended"):
-            data = await capture_jpeg(url)
+            hub = getattr(self, "camera_hub", None)
+            data = (hub.latest_frame() if hub is not None else None) or await capture_jpeg(url)     # never a second connection to a one-viewer camera
             if data:
                 self._store.save_snapshot(rec["ended"], data)
 
@@ -736,7 +755,8 @@ class MockBackend:
         """A print ended: keep one camera picture of it (if there is a camera)."""
         url = self.camera_url
         if url and rec.get("ended"):
-            data = await capture_jpeg(url)
+            hub = getattr(self, "camera_hub", None)
+            data = (hub.latest_frame() if hub is not None else None) or await capture_jpeg(url)     # never a second connection to a one-viewer camera
             if data:
                 self._store.save_snapshot(rec["ended"], data)
 

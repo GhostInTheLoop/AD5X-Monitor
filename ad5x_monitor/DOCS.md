@@ -175,6 +175,12 @@ and has a **Try again** button (it does not keep retrying by itself). The same r
   with the option **Camera stream address**, for example `http://192.168.1.50:8080/?action=stream`. It must give a live
   **MJPEG** picture over plain `http`/`https`, without a user name or password in the address. Cameras that only offer RTSP or
   need a login are not supported. Test the address in a browser on your computer first: you should see live video.
+- **Many printer cameras serve only one viewer at a time.** Anything else that connects at the same moment is hung up on or
+  ignored. The app therefore opens **one** connection to the camera and shares it between everyone watching (several tabs, the
+  read-only view, and the picture taken when a print ends), opens it when the first person arrives and lets go of it when the
+  last one leaves. It also no longer "pings" the camera every few seconds to check it exists (it asks at most every ten
+  minutes, and not at all when the printer says it has a camera). If you still see "hung up" while the printer's own screen or
+  a phone app is showing the camera, that is the camera being busy with them: close them and press **Try again**.
 - **Run camera tests**: the button next to the message tries the usual ways a printer camera can be reached and shows each
   result: whether ports 8080, 80 and 8554 answer, the live stream (twice, in two versions of the web protocol), a single
   picture, and the camera's own start page. Only the printer's own address (or the camera you configured) is contacted, the
