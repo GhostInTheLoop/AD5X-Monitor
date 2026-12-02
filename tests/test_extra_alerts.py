@@ -162,6 +162,73 @@ def test_stall_threshold_is_configurable():
     assert names(ev) == ["started", "stalled"]
 
 
+# ---------------------------------------------------------------- heater lost
+
+
+def temps(nozzle=(200.0, 200.0), bed=(60.0, 60.0)):
+    return {"nozzle": {"current": nozzle[0], "target": nozzle[1]}, "bed": {"current": bed[0], "target": bed[1]}, "chamber": None}
+
+
+def hot(state, t, **kw):
+    u = st(state, t, progress=10.0 + t / 1000)
+    u["temps"] = temps(**kw)
+    return u
+
+
+def test_heater_lost_fires_once_after_90_seconds_well_under_target():
+    t = JobEvents()
+    ev = run(t, [st("ready", 0), hot("printing", 10), hot("printing", 20, nozzle=(150.0, 200.0)), hot("printing", 109, nozzle=(120.0, 200.0))])
+    assert names(ev) == ["started"]                                               # 89 s under target: not yet
+    ev = t.feed(hot("printing", 111, nozzle=(100.0, 200.0)))                       # 91 s
+    assert names(ev) == ["heater_lost"]
+    e = ev[0]
+    assert e["heater"] == "nozzle" and e["current_c"] == 100.0 and e["target_c"] == 200.0 and e["seconds"] == 91
+    assert names(run(t, [hot("printing", 300, nozzle=(90.0, 200.0)), hot("printing", 900, nozzle=(80.0, 200.0))])) == []   # once
+
+
+def test_heater_lost_rearms_after_it_recovers_and_covers_the_bed():
+    t = JobEvents()
+    run(t, [st("ready", 0), hot("printing", 10)])
+    assert names(run(t, [hot("printing", 20, bed=(30.0, 60.0)), hot("printing", 120, bed=(30.0, 60.0))])) == ["heater_lost"]
+    assert t.feed(hot("printing", 130)) == []                                      # back to normal
+    ev = run(t, [hot("printing", 200, bed=(30.0, 60.0)), hot("printing", 300, bed=(30.0, 60.0))])
+    assert names(ev) == ["heater_lost"] and ev[0]["heater"] == "bed"                # a second occurrence is reported again
+
+
+def test_heater_lost_ignores_dips_that_recover_and_small_drops():
+    t = JobEvents()
+    ev = run(t, [st("ready", 0), hot("printing", 10), hot("printing", 20, nozzle=(160.0, 200.0)), hot("printing", 100, nozzle=(160.0, 200.0)),
+                 hot("printing", 105), hot("printing", 190, nozzle=(160.0, 200.0)), hot("printing", 250, nozzle=(160.0, 200.0))])
+    assert "heater_lost" not in names(ev)                                          # the 90 s clock restarts after each recovery
+    small = JobEvents()
+    ev = run(small, [st("ready", 0)] + [hot("printing", 10 + i * 30, nozzle=(176.0, 200.0)) for i in range(20)])   # 24 C under: a fan dip
+    assert "heater_lost" not in names(ev)
+
+
+def test_heater_lost_only_while_printing_and_only_with_a_real_target():
+    t = JobEvents()
+    ev = run(t, [st("ready", 0), hot("heating", 10, nozzle=(25.0, 220.0)), hot("heating", 400, nozzle=(25.0, 220.0)),
+                 hot("printing", 410), hot("paused", 420, nozzle=(100.0, 200.0)), hot("paused", 900, nozzle=(100.0, 200.0)),
+                 hot("printing", 910, nozzle=(25.0, 0.0)), hot("printing", 2000, nozzle=(25.0, 0.0)),        # heater off: target 0
+                 hot("printing", 2010, nozzle=(5.0, 40.0)), hot("printing", 4000, nozzle=(5.0, 40.0))])    # target below 50: effectively off
+    assert "heater_lost" not in names(ev)                                          # warm-up, a pause or a heater that is off are not faults
+    none = JobEvents()
+    bare = st("printing", 10); bare["temps"] = None
+    assert names(run(none, [st("ready", 0), bare, st("printing", 400)])) == ["started"]
+
+
+def test_heater_lost_reaches_the_webhook_and_home_assistant_with_its_fields():
+    async def go():
+        cap = Capture()
+        tr = JobTracker(cap, DataStore(None))
+        for u in [st("ready", 0), hot("printing", 10), hot("printing", 20, nozzle=(100.0, 200.0)), hot("printing", 120, nozzle=(100.0, 200.0))]:
+            tr.process(u)
+        await asyncio.sleep(0.05)
+        got = [e for e in cap.sent if e["event"] == "heater_lost"]
+        assert len(got) == 1 and got[0]["heater"] == "nozzle"
+    asyncio.run(go())
+
+
 # ---------------------------------------------------------------- offline / reconnected (tracker level)
 
 
