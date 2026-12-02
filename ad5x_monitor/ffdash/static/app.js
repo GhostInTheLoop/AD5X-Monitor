@@ -158,6 +158,7 @@ function renderStorage(sto) {
 
 function render(st) {
   state.status = st;
+  syncQueueButton();
   renderStorage(st.storage);
   $("printer-name").textContent = st.name || "Printer";
   $("printer-meta").textContent = [st.model, st.firmware && `fw ${st.firmware}`].filter(Boolean).join(" · ");
@@ -613,6 +614,7 @@ async function loadFiles() {
     list.append(h("li", {}, img,
       h("div", { class: "meta" }, h("div", { class: "name", text: f.name, title: f.name }), metaEl),
       h("button", { class: "btn file-start", text: "Print…", onclick: () => startPrintFlow(f) }),
+      h("button", { class: "btn small control-only", type: "button", text: "Queue", title: "Add this file to the print queue", onclick: () => startPrintFlow(f, null, "queue") }),
       state.cfg && state.cfg.delete_files ? h("button", { class: "btn small btn-danger control-only", type: "button", text: "Delete", onclick: () => deleteFileFlow(f) }) : null));
   }
 }
@@ -786,11 +788,11 @@ function presetSlot(tool, slots, preset) {
   return id && slots.some((s) => s.id === id && s.has_filament) ? id : null;
 }
 // </preset-slot>
-async function startPrintFlow(f, preset) {
-  const st = state.status;
-  if (!st || !["ready", "completed", "cancelled"].includes(st.state)) { toast("Printer is busy", true); return; }
+async function startPrintFlow(f, preset, mode) {
+  const st = state.status, queueing = mode === "queue";           // queueing: add to the print queue now, print later (the printer may be busy)
+  if (!st || (!queueing && !["ready", "completed", "cancelled"].includes(st.state))) { toast("Printer is busy", true); return; }
   if (st.caps.creator5) { toast("Starting prints is not supported for this model", true); return; }
-  const body = h("div", {}, h("p", {}, "Start ", h("strong", { text: f.name }), "?"));
+  const body = h("div", {}, h("p", {}, queueing ? "Add " : "Start ", h("strong", { text: f.name }), queueing ? " to the print queue?" : "?"));
   const level = h("input", { type: "checkbox", id: "p-level", checked: true });
   body.append(h("label", { class: "switch" }, level, h("span", { text: "Level bed before printing" })));
   const picks = [];
@@ -807,10 +809,11 @@ async function startPrintFlow(f, preset) {
     body.append(h("p", { class: "muted", text: "Assign each color in the file to a loaded filament slot." }), grid,
       needsBlock(picks.map(([tool, sel], i) => ({ label: `Tool ${tool + 1}`, grams: f.tools[i].weight_g || null, select: sel }))));
   }
-  body.append(h("p", { class: "muted", text: "Make sure the build plate is clear." }));
-  if (!(await confirmDialog("Start print", body, "Start print"))) return;
+  body.append(h("p", { class: "muted", text: queueing ? "Nothing starts by itself: when the printer is free and the plate is clear, press Start next." : "Make sure the build plate is clear." }));
+  if (!(await confirmDialog(queueing ? "Add to queue" : "Start print", body, queueing ? "Add to queue" : "Start print"))) return;
   const mapping = {};
   for (const [tool, sel] of picks) mapping[tool] = parseInt(sel.value, 10);
+  if (queueing) { await act("api/queue", { file: f.name, leveling: level.checked, mapping }, "Added to the queue"); loadQueue(); return; }
   await act("api/print", { file: f.name, leveling: level.checked, confirm: true, mapping }, "Print started");
 }
 
@@ -935,6 +938,56 @@ $("spool-import-file").addEventListener("change", async (e) => {
   let data; try { data = JSON.parse(await file.text()); } catch (_) { return toast("That file is not valid JSON", true); }
   try { const r = await api("api/spools/import", { spools: data.spools }); toast(`Imported ${r.imported} spool(s)`); } catch (er) { if (er.status !== 401) toast(er.message, true); }
   loadSpools();
+});
+
+// ------------------------------------------------------------ print queue
+// <queue>
+// One queue entry in words: "Level bed · colour 1 → slot 2, colour 2 → slot 3" (colours are counted from 1 on the page).
+function queueLine(item) {
+  const parts = [item.leveling === false ? "No bed levelling" : "Level bed"];
+  const map = Object.entries(item.mapping || {}).map(([t, s]) => [Number(t), Number(s)]).filter(([t, s]) => Number.isInteger(t) && Number.isInteger(s))
+    .sort((a, b) => a[0] - b[0]).map(([t, s]) => `colour ${t + 1} → slot ${s}`);
+  if (map.length) parts.push(map.join(", "));
+  return parts.join(" · ");
+}
+// The "Start next" button: which file it names, whether it can be pressed (a file is waiting AND the printer is free) and the note
+// under the card. `st` is the printer status (null before the first one arrives); IDLE is the list of states in which a print may start.
+function queueButton(queue, st) {
+  const next = (queue || [])[0], idle = !!st && IDLE.includes(st.state);
+  return { disabled: !next || !idle, label: next ? `Start next: ${next.file.length > 28 ? next.file.slice(0, 27) + "…" : next.file}` : "Start next",
+    note: next && !idle ? "The printer is busy; the next file can be started when it is free." : "" };
+}
+// </queue>
+async function loadQueue() {
+  let d; try { d = await api("api/queue"); } catch (_) { return; }
+  state.queue = d.items || [];
+  const card = $("card-queue"), list = $("queue-list");
+  card.hidden = !state.queue.length;
+  list.replaceChildren(...state.queue.map((it, i) => h("li", {},
+    h("span", { class: "when", text: `${i + 1}.` }),
+    h("div", { class: "meta" }, h("div", { class: "name", text: it.file, title: it.file }), h("div", { class: "muted", text: queueLine(it) })),
+    h("button", { class: "btn small control-only", type: "button", text: "Up", disabled: i === 0, "aria-label": `Move ${it.file} up`, onclick: () => queueAct(`api/queue/${it.id}/move`, { direction: "up" }) }),
+    h("button", { class: "btn small control-only", type: "button", text: "Down", disabled: i === state.queue.length - 1, "aria-label": `Move ${it.file} down`, onclick: () => queueAct(`api/queue/${it.id}/move`, { direction: "down" }) }),
+    h("button", { class: "btn small btn-danger control-only", type: "button", text: "Remove", "aria-label": `Remove ${it.file} from the queue`, onclick: () => queueAct(`api/queue/${it.id}`, undefined, "DELETE") }))));
+  syncQueueButton();
+}
+async function queueAct(path, body, method) {
+  try { await api(path, body, method); } catch (e) { if (e.status !== 401) toast(e.message, true); }
+  loadQueue();
+}
+function syncQueueButton() {
+  const b = queueButton(state.queue, state.status), btn = $("queue-start");
+  btn.disabled = b.disabled; btn.textContent = b.label;
+  $("queue-note").textContent = b.note;
+}
+$("queue-start").addEventListener("click", async () => {
+  const next = (state.queue || [])[0];
+  if (!next) return;
+  const body = h("div", {}, h("p", {}, "Start ", h("strong", { text: next.file }), "?"), h("p", { class: "muted", text: queueLine(next) }),
+    h("p", { class: "muted", text: "Make sure the build plate is clear." }));
+  if (!(await confirmDialog("Start the next print", body, "Start print"))) return;
+  try { await api("api/queue/start", { confirm: true }); toast("Print started"); refreshSoon(); } catch (e) { if (e.status !== 401) toast(e.message, true); }
+  loadQueue();
 });
 
 // ------------------------------------------------------------ backup
@@ -1155,8 +1208,8 @@ async function start() {
   const sp = $("speed"); sp.min = state.cfg.limits.speed[0]; sp.max = state.cfg.limits.speed[1];
   temp.max = state.cfg.limits.nozzle;
   buildPresets();
-  await Promise.all([refreshStatus(), refreshHistory(), loadFiles(), loadHistory(), loadSpools(), loadSlicerFiles(), loadMaintenance()]);
-  state.timers.push(setInterval(refreshStatus, 2000), setInterval(refreshHistory, 10000), setInterval(loadHistory, 60000), setInterval(loadSpools, 60000), setInterval(loadMaintenance, 60000), setInterval(() => { if (!document.hidden) loadSlicerFiles(); }, 15000));
+  await Promise.all([refreshStatus(), refreshHistory(), loadFiles(), loadHistory(), loadSpools(), loadSlicerFiles(), loadMaintenance(), loadQueue()]);
+  state.timers.push(setInterval(refreshStatus, 2000), setInterval(refreshHistory, 10000), setInterval(loadHistory, 60000), setInterval(loadSpools, 60000), setInterval(loadMaintenance, 60000), setInterval(loadQueue, 15000), setInterval(() => { if (!document.hidden) loadSlicerFiles(); }, 15000));
 }
 
 // ------------------------------------------------------------ controls

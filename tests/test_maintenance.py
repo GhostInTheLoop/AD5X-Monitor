@@ -261,5 +261,5 @@ def test_the_page_has_the_maintenance_card():
     js = (ROOT / "ad5x_monitor/ffdash/static/app.js").read_text(encoding="utf-8")
     for needle in ('id="card-maint"', 'id="maint-list"', 'id="maint-add"', 'id="maint-hours"', "control-only"):
         assert needle in html, needle
-    for needle in ("loadMaintenance", "api/maintenance/tasks", "/done", "api/maintenance/hours", "overdue by", "due in", "loadMaintenance()]"):
+    for needle in ("loadMaintenance", "api/maintenance/tasks", "/done", "api/maintenance/hours", "overdue by", "due in", "loadMaintenance(), loadQueue()]"):
         assert needle in js, needle

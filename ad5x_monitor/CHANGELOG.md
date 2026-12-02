@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.25.0
+- **Print queue.** A **Queue** button on every file adds it (with its bed-levelling choice and filament slots) to a new **Print
+  queue** card; arrange the files with Up / Down / Remove. **Start next** starts the first one after you confirm that the plate is
+  clear, using exactly the same checks as **Print…**; nothing starts by itself. A file leaves the queue only once the printer has
+  accepted it. Up to 20 files; kept across restarts.
+
 ## 0.24.0
 - **Progress pictures (optional).** The new option **Progress pictures (minutes)** takes a camera picture that often while a print
   runs and keeps them with the print; history rows get a **Pictures** button with a slider to scrub through them. It is off

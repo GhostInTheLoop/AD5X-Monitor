@@ -21,6 +21,7 @@ from .config import Settings
 from .events import Notifier
 from .hass import HomeAssistant
 from .camerahub import CameraUnavailable
+from .queue import QueueStore
 from .snapshot import capture_jpeg
 from .jobs import JobTracker
 from .maintenance import MaintenanceStore
@@ -127,6 +128,7 @@ class RealBackend:
         self._deleted: set[str] = set()     # files we deleted, hidden until the printer's own full list stops showing them
         self._wake = asyncio.Event()
         self.maintenance = MaintenanceStore(self._store)
+        self.queue = QueueStore(self._store)
         self._ha = HomeAssistant(settings.ha_token, settings.ha_api, spools=self.spools, low_g=settings.spool_low_g, maintenance=self.maintenance)
         self._jobs = JobTracker(Notifier(settings.webhook_url), self._store, settings.cooled_below, settings.stall_minutes, spools=self.spools, ha=self._ha, maintenance=self.maintenance,
                                kwh_price=settings.kwh_price, printer_watts=settings.printer_watts, snapshot=self._take_snapshot,
@@ -723,6 +725,7 @@ class MockBackend:
         self._store = self.store = DataStore(settings.data_dir or None, health=self.health)
         self.spools = SpoolStore(settings.data_dir or None, settings.spool_low_g, health=self.health)
         self.maintenance = MaintenanceStore(self._store)
+        self.queue = QueueStore(self._store)
         self._ha = HomeAssistant(settings.ha_token, settings.ha_api, spools=self.spools, low_g=settings.spool_low_g, maintenance=self.maintenance)
         self._jobs = JobTracker(Notifier(settings.webhook_url), self._store, settings.cooled_below, settings.stall_minutes, spools=self.spools, ha=self._ha, maintenance=self.maintenance,
                                kwh_price=settings.kwh_price, printer_watts=settings.printer_watts, snapshot=self._take_snapshot,

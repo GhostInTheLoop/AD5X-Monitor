@@ -142,6 +142,14 @@
       <ul id="history" class="files"></ul>
     </section>
 
+    <section class="card wide" id="card-queue" aria-labelledby="h-queue" hidden>
+      <div class="job-head"><h2 id="h-queue">Print queue</h2>
+        <div class="head-actions control-only"><button class="btn btn-primary" id="queue-start" type="button">Start next</button></div>
+      </div>
+      <div id="queue-note" class="muted"></div>
+      <ol id="queue-list" class="files"></ol>
+    </section>
+
     <section class="card wide" id="card-files" aria-labelledby="h-files">
       <div class="job-head"><h2 id="h-files">Files</h2>
         <div class="head-actions"><button class="btn control-only" id="upload-btn">Upload…</button><button class="btn btn-ghost" id="files-refresh">Refresh</button></div>
