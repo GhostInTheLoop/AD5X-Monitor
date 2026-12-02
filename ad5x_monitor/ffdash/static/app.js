@@ -925,9 +925,32 @@ function needsNote(grams, slotId) {
   if (grams && sp.remaining_g < grams) return h("span", { class: "short", text: `Needs about ${grams.toFixed(1)} g but ${spoolLabel(sp)} has ${Math.round(sp.remaining_g)} g.` });
   return h("span", { class: "muted", text: `${grams ? `Needs about ${grams.toFixed(1)} g${cost > 0 ? ` (${money(cost)})` : ""} · ` : ""}${spoolLabel(sp)} has ${Math.round(sp.remaining_g)} g.` });
 }
+// <shortfall>
+// Slots whose spool cannot cover everything assigned to them. Two colours sent to the same slot are added together, so each line
+// can look fine on its own while the spool still runs out. `needs` is [{ label, grams, slot }]; `spools` is the spool list.
+function shortfalls(needs, spools) {
+  const by = new Map();
+  for (const n of needs) {
+    if (!(n.grams > 0) || !Number.isFinite(n.slot)) continue;
+    const e = by.get(n.slot) || { slot: n.slot, grams: 0, labels: [] };
+    e.grams += n.grams; e.labels.push(n.label); by.set(n.slot, e);
+  }
+  const out = [];
+  for (const e of by.values()) {
+    const sp = (spools || []).find((x) => x.slot === e.slot && !x.archived);
+    if (sp && sp.remaining_g < e.grams) out.push({ slot: e.slot, need: e.grams, have: sp.remaining_g, spool: sp, labels: e.labels });
+  }
+  return out;
+}
+// </shortfall>
 function needsBlock(items) {                      // items: [{ label, grams, select }]
   const box = h("div", { class: "needs", "aria-live": "polite" });
-  const paint = () => box.replaceChildren(...items.map((it) => h("div", {}, h("span", { class: "muted", text: `${it.label}: ` }), needsNote(it.grams, parseInt(it.select.value, 10)))));
+  const paint = () => {
+    const short = shortfalls(items.map((it) => ({ label: it.label, grams: it.grams, slot: parseInt(it.select.value, 10) })), state.spools);
+    box.replaceChildren(
+      ...short.map((x) => h("div", { class: "short" }, `Not enough filament: slot ${x.slot} needs about ${x.need.toFixed(1)} g (${x.labels.join(" + ")}) but ${spoolLabel(x.spool)} has ${Math.round(x.have)} g. The print may run out part-way.`)),
+      ...items.map((it) => h("div", {}, h("span", { class: "muted", text: `${it.label}: ` }), needsNote(it.grams, parseInt(it.select.value, 10)))));
+  };
   for (const it of items) it.select.addEventListener("change", paint);
   paint(); return box;
 }
