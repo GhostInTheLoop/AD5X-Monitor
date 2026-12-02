@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.23.0
+- **Temperature graph for each past print.** The nozzle and bed temperature (with their targets) are sampled every 30 seconds
+  during a print and saved with it. History rows then have a **Temperatures** button that opens that print's graph. The newest 60
+  prints keep one; Clear removes them with the list.
+
 ## 0.22.0
 - **Estimate accuracy.** The app now notes the printer's time estimate at the start of each print and keeps it with the print.
   History rows show the real time with the estimate beside it; the history card says how much longer (or shorter) your finished

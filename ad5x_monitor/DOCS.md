@@ -112,6 +112,12 @@ Both are stored in the add-on's own persistent storage (`/data/ffdash`), readabl
 if you uninstall the add-on. File names are part of the history; **Clear** in the card empties the print list.
 Filament weights are the printer's estimates, not measurements. The last 500 prints are kept.
 
+**Temperature graph of a past print.** While a print runs, the app keeps the nozzle and bed temperature (and their targets) every
+30 seconds, and saves them when the print ends. A history row that has one shows a **Temperatures** button that opens the
+graph of that whole print: handy to see whether the bed held its temperature or the nozzle wandered. The newest 60 prints keep
+a graph (a graph is a few kilobytes); **Clear** removes them with the list. Prints that ended before this version, and prints
+shorter than a minute or two, have none. Very long prints (over about 10 hours) are thinned out, so the whole shape is still there.
+
 **How accurate is the printer's time estimate?** Near the start of each print the app notes how long the printer says it will
 take, and stores that with the print (history rows then show the real time with "est." beside it). Once you have 3 finished
 prints with an estimate, the history card says how much longer or shorter your prints really take (the median of the last 30

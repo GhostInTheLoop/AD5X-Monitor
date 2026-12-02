@@ -67,6 +67,8 @@ def accuracy(recs: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 SNAPSHOTS_KEPT = 60
+TRACES_KEPT = 60          # temperature traces kept (one per print, the newest ones)
+TRACE_MAX_SAMPLES = 1500
 
 
 class StorageHealth:
@@ -119,6 +121,7 @@ class DataStore:
         self._mem: list[dict[str, Any]] = []
         self._previews: dict[str, bytes] = {}
         self._snaps: dict[int, bytes] = {}
+        self._traces: dict[int, list[list[float]]] = {}
         if self.dir:
             try:
                 self.dir.mkdir(parents=True, exist_ok=True)
@@ -238,7 +241,7 @@ class DataStore:
             "filament_g": round(sum(float(r.get("filament_g") or 0) for r in recs), 1),
             "cost": round(sum(float(r.get("filament_cost") or 0) + float(r.get("energy_cost") or 0) for r in recs), 2),
         }
-        items = [dict(r, snapshot=self.has_snapshot(r.get("ended"))) for r in list(reversed(recs))[: max(1, min(limit, 500))]]
+        items = [dict(r, snapshot=self.has_snapshot(r.get("ended")), trace=self.has_trace(r.get("ended"))) for r in list(reversed(recs))[: max(1, min(limit, 500))]]
         return {"items": items, "totals": totals}
 
     def all_prints(self) -> list[dict[str, Any]]:
@@ -291,9 +294,64 @@ class DataStore:
         for old in sorted(folder.glob("*.jpg"), key=lambda p: p.stat().st_mtime, reverse=True)[SNAPSHOTS_KEPT:]:
             old.unlink(missing_ok=True)
 
+    # ---- the temperatures during a print: [[time, nozzle, nozzle target, bed, bed target], ...], one file per print
+    @staticmethod
+    def clean_trace(samples: Any) -> list[list[float]]:
+        """Only well-formed samples (five finite numbers, time increasing), at most TRACE_MAX_SAMPLES."""
+        out: list[list[float]] = []
+        for s in samples if isinstance(samples, list) else []:
+            if not isinstance(s, (list, tuple)) or len(s) != 5:
+                continue
+            if any(isinstance(v, bool) or not isinstance(v, (int, float)) or v != v or abs(v) == float("inf") for v in s):
+                continue
+            if not 0 < s[0] < 10 ** 11 or (out and s[0] <= out[-1][0]) or any(not -50 <= v <= 1000 for v in s[1:]):
+                continue
+            out.append([int(s[0])] + [round(float(v), 1) for v in s[1:]])
+        return out[-TRACE_MAX_SAMPLES:]
+
+    def has_trace(self, ts: Any) -> bool:
+        key = self._snap_key(ts)
+        if key is None:
+            return False
+        if not self.dir:
+            return key in self._traces
+        return (self.dir / "traces" / f"{key}.json").is_file()
+
+    def load_trace(self, ts: Any) -> list[list[float]] | None:
+        key = self._snap_key(ts)
+        if key is None:
+            return None
+        if not self.dir:
+            return self._traces.get(key)
+        try:
+            return self.clean_trace(json.loads((self.dir / "traces" / f"{key}.json").read_text(encoding="utf-8")))
+        except (OSError, ValueError):
+            return None
+
+    def save_trace(self, ts: Any, samples: Any) -> bool:
+        key = self._snap_key(ts)
+        clean = self.clean_trace(samples)
+        if key is None or len(clean) < 3:
+            return False
+        if not self.dir:
+            self._traces[key] = clean
+            while len(self._traces) > 10:
+                self._traces.pop(next(iter(self._traces)))
+            return True
+        folder = self.dir / "traces"
+        folder.mkdir(exist_ok=True)
+        self._atomic_write(folder / f"{key}.json", json.dumps(clean, separators=(",", ":")))
+        for old in sorted(folder.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True)[TRACES_KEPT:]:
+            old.unlink(missing_ok=True)
+        return True
+
     def clear_prints(self) -> None:
         self._mem.clear()
         self._snaps.clear()
+        self._traces.clear()
+        if self.dir and (self.dir / "traces").is_dir():
+            for f in (self.dir / "traces").glob("*.json"):
+                f.unlink(missing_ok=True)
         if self.dir and (self.dir / "snapshots").is_dir():
             for f in (self.dir / "snapshots").glob("*.jpg"):
                 f.unlink(missing_ok=True)

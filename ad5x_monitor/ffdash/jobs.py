@@ -10,6 +10,9 @@ from .spools import SpoolStore
 from .store import DataStore
 
 END_RESULT = {"finished": "finished", "cancelled": "cancelled", "failed": "failed"}
+TRACE_EVERY = 30.0           # seconds between temperature samples kept for a print's graph
+TRACE_MAX = 1200             # beyond this the older half is thinned out (a very long print keeps its whole shape, coarser)
+TRACE_STATES = ("heating", "calibrating", "printing", "paused", "pausing")
 
 
 class JobTracker:
@@ -22,6 +25,7 @@ class JobTracker:
         self.notifier, self.store, self.offline_after = notifier, store, offline_after
         self.lost_since: float | None = None
         self.offline_sent = False
+        self.trace: list[list[float]] = []
 
     def process(self, st: dict[str, Any]) -> None:
         """Called with every successful status update."""
@@ -30,9 +34,29 @@ class JobTracker:
             minutes = int(((float(st.get("updated_at") or time.time())) - (self.lost_since or 0)) // 60)
             events.append(self.events.make("reconnected", st, minutes=minutes))
         self.lost_since, self.offline_sent = None, False
-        events += self.events.feed(st)
+        fed = self.events.feed(st)
+        events += fed
+        if any(e["event"] == "started" for e in fed):
+            self.trace = []                                   # a new print: its own graph
+        self._sample_temps(st)
         for ev in events:
             self._dispatch(ev)
+
+    def _sample_temps(self, st: dict[str, Any]) -> None:
+        """While a print is running, keep a temperature sample every TRACE_EVERY seconds (for that print's graph)."""
+        if st.get("state") not in TRACE_STATES:
+            return
+        t = st.get("updated_at")
+        temps = st.get("temps") or {}
+        n, b = temps.get("nozzle") or {}, temps.get("bed") or {}
+        if isinstance(t, bool) or not isinstance(t, (int, float)) or (self.trace and t - self.trace[-1][0] < TRACE_EVERY):
+            return
+        vals = [n.get("current"), n.get("target") or 0, b.get("current"), b.get("target") or 0]
+        if any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in vals):
+            return
+        self.trace.append([int(t)] + [round(float(v), 1) for v in vals])
+        if len(self.trace) > TRACE_MAX:
+            self.trace = self.trace[::2]
 
     def link_failed(self, now: float | None = None) -> None:
         """Called on every failed poll. During a print, an outage of a couple of minutes raises one alert."""
@@ -80,6 +104,9 @@ class JobTracker:
             if self.kwh_price > 0 and self.printer_watts > 0 and dur > 0:     # electricity: average draw x time x price per kWh
                 rec["energy_cost"] = round(dur / 3600 * self.printer_watts / 1000 * self.kwh_price, 2)
             self.store.add_print(rec)
+            if self.trace:
+                self.store.save_trace(rec["ended"], self.trace)           # the print's temperature graph, found again by its end time
+                self.trace = []
             if self.snapshot is not None:                                  # a camera picture of how it ended (best effort, in the background)
                 asyncio.create_task(self.snapshot(rec))
             if self.maintenance is not None and dur > 0:                 # print hours for the maintenance reminders

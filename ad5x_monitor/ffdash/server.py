@@ -589,6 +589,13 @@ def create_app(settings: Settings, backend: Backend | None = None, manage_backen
             raise HTTPException(404, "No picture")
         return Response(data, media_type="image/jpeg", headers={"X-Content-Type-Options": "nosniff"})
 
+    @app.get("/api/prints/trace/{ts}")
+    async def print_trace(ts: int):
+        samples = backend.store.load_trace(ts)
+        if not samples:
+            raise HTTPException(404, "No temperature graph")
+        return {"samples": samples}
+
     @app.get("/api/prints/summary")
     async def prints_summary():
         return backend.prints_summary()

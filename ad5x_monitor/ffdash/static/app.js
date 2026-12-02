@@ -407,8 +407,9 @@ for (const b of document.querySelectorAll("#view-switch button")) {
 window.addEventListener("resize", () => { state.model.drawn = ""; if (state.status) renderMedia(state.status); });
 
 // ------------------------------------------------------------ chart
-function drawChart(hist) {
-  const cv = $("chart"), ctx = cv.getContext("2d");
+// `opts.gap`: seconds between two samples beyond which the line is not joined; `opts.label(span)`: the text in the corner.
+function drawChart(hist, cv = $("chart"), opts = {}) {
+  const ctx = cv.getContext("2d"), gap = opts.gap || 45;
   const dpr = window.devicePixelRatio || 1;
   const W = Math.max(200, Math.round(cv.clientWidth)), H = Math.round(cv.clientHeight) || 170;
   if (cv.width !== W * dpr || cv.height !== H * dpr) { cv.width = W * dpr; cv.height = H * dpr; }
@@ -439,7 +440,7 @@ function drawChart(hist) {
       for (const p of hist) {
         const v = p[field];
         if (v == null) continue;
-        if (started && p.t - last > 45) started = false; // a gap (e.g. the add-on was restarted): do not join across it
+        if (started && p.t - last > gap) started = false; // a gap (e.g. the add-on was restarted): do not join across it
         started ? ctx.lineTo(X(p.t), Y(v)) : (ctx.moveTo(X(p.t), Y(v)), (started = true));
         last = p.t;
       }
@@ -447,7 +448,7 @@ function drawChart(hist) {
     }
   }
   ctx.setLineDash([]);
-  const label = span < 120 ? `last ${Math.round(span)} s` : `last ${Math.round(span / 60)} min`;
+  const label = opts.label ? opts.label(span) : span < 120 ? `last ${Math.round(span)} s` : `last ${Math.round(span / 60)} min`;
   ctx.fillStyle = col("--muted"); ctx.textAlign = "right"; ctx.fillText(label, W - padR, H - 4); ctx.textAlign = "left";
 }
 
@@ -1076,9 +1077,28 @@ async function loadHistory() {
       h("div", { class: "meta" }, h("div", { class: "name", text: r.file || "(unknown file)", title: r.file }),
         r.error_code ? h("div", { class: "muted", text: `error ${r.error_code}` }) : null),
       h("span", { class: "pill " + (RESULT_CLASS[r.result] || ""), text: r.result }),
+      r.trace ? h("button", { class: "btn small", type: "button", text: "Temperatures", title: "Nozzle and bed temperature during this print",
+        onclick: (e) => toggleTrace(e.currentTarget.closest("li"), r) }) : null,
       h("button", { class: "btn small control-only", type: "button", text: "Print again", title: "Start this file again with the same filament slots", onclick: () => printAgain(r) }),
       h("span", { class: "stats", text: [fmtDur(r.duration_s) + (r.estimated_s > 0 ? ` (est. ${fmtDur(r.estimated_s)})` : ""), r.filament_g ? `${Number(r.filament_g).toFixed(1)} g` : null, (r.filament_cost || 0) + (r.energy_cost || 0) > 0 ? money((r.filament_cost || 0) + (r.energy_cost || 0)) : null].filter(Boolean).join(" · ") })));
   }
+}
+// <trace>
+// The saved samples [[t, nozzle, nozzle target, bed, bed target], ...] as the points drawChart expects.
+function tracePoints(samples) {
+  return (Array.isArray(samples) ? samples : []).filter((s) => Array.isArray(s) && s.length === 5)
+    .map((s) => ({ t: s[0], nozzle: s[1], nozzle_target: s[2] || null, bed: s[3], bed_target: s[4] || null }));
+}
+function traceLabel(span) { return span < 120 ? `whole print, ${Math.round(span)} s` : `whole print, ${Math.round(span / 60)} min`; }
+// </trace>
+async function toggleTrace(li, r) {
+  const box = li.querySelector(".trace-box");
+  if (box) { box.remove(); li.classList.remove("open-trace"); return; }
+  let d; try { d = await api(`api/prints/trace/${Number(r.ended) || 0}`); } catch (e) { if (e.status !== 401) toast("No temperature graph for this print", true); return; }
+  const cv = h("canvas", { "aria-label": "Nozzle and bed temperature during this print", width: "640", height: "150" });
+  li.append(h("div", { class: "trace-box" }, cv));
+  li.classList.add("open-trace");
+  drawChart(tracePoints(d.samples), cv, { gap: 600, label: traceLabel });
 }
 $("hist-clear").addEventListener("click", async () => {
   if (await confirmDialog("Clear print history?", h("p", { text: "This removes the recorded list of past prints. It does not affect the printer." }), "Clear", true)) {
