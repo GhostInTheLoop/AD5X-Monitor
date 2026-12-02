@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.18.1
+- **Camera: live video that survives Home Assistant's proxy.** Your own test showed the live video played when opened directly
+  on the read-only port but was cut off after about 0.1 s behind Home Assistant. The app used to pass the camera's raw bytes
+  straight on; now it cuts out each whole picture and sends it as its own part, with its own boundary and an exact length, and a
+  viewer starts on the newest picture instead of part-way through one. A slow viewer skips whole pictures, never half of one.
+
 ## 0.18.0
 - **Camera: a refreshing picture when live video will not play.** If the live video fails twice although the app can read the
   camera, the card falls back to a picture refreshed about once a second (same single connection), says what the app saw

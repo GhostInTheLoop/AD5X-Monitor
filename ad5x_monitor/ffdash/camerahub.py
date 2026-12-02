@@ -2,8 +2,12 @@
 
 Many printer cameras (mjpg-streamer and similar) serve only one viewer at a time and answer a second connection by hanging up
 or not answering. The app used to open a connection for every viewer (and a second one for every snapshot or test), so they got in
-each other's way. Now a single upstream connection is read once and its data is handed to every viewer; it is opened when the
+each other's way. Now a single upstream connection is read once and handed to every viewer; it is opened when the
 first viewer arrives and closed when the last one leaves, which also frees the camera for anything else.
+
+Viewers are not sent the camera's raw bytes. Each complete picture is cut out and re-sent as its own part (our own boundary, an
+exact Content-Length, nothing but whole pictures), and a new viewer starts with the newest picture. Proxies (Home Assistant's
+ingress) and browsers handle that far more reliably than a stream joined part-way through a picture.
 
 The newest complete picture is kept while the camera is in use, so a snapshot can reuse it instead of opening a second connection.
 """
@@ -21,6 +25,14 @@ from .snapshot import MAX_FRAME, camera_error_text, camera_problem, split_frame
 
 log = logging.getLogger("ffdash.camera")
 
+BOUNDARY = "ffdashframe"
+CONTENT_TYPE = f"multipart/x-mixed-replace;boundary={BOUNDARY}"
+
+
+def frame_part(frame: bytes) -> bytes:
+    """One picture as a complete multipart part."""
+    return b"--%s\r\nContent-Type: image/jpeg\r\nContent-Length: %d\r\n\r\n" % (BOUNDARY.encode(), len(frame)) + frame + b"\r\n"
+
 
 class CameraUnavailable(Exception):
     """The camera cannot be watched right now; `reason` is in plain words and `status` the HTTP status to report."""
@@ -31,7 +43,7 @@ class CameraUnavailable(Exception):
 
 
 class CameraHub:
-    def __init__(self, max_viewers: int = 3, queue_size: int = 64, start_timeout: float = 8.0, lease_seconds: float = 10.0) -> None:
+    def __init__(self, max_viewers: int = 3, queue_size: int = 4, start_timeout: float = 8.0, lease_seconds: float = 10.0) -> None:
         self.max_viewers, self.queue_size, self.start_timeout, self.lease_seconds = max_viewers, queue_size, start_timeout, lease_seconds
         self.last_viewer: dict | None = None                         # what happened to the most recent live-video viewer (for the card)
         self._lease_until = 0.0
@@ -59,17 +71,19 @@ class CameraHub:
 
     # ---- viewers
     async def attach(self, url: str) -> tuple[str, AsyncIterator[bytes]]:
-        """Join the stream (opening the camera if nobody else has). Returns the content type and an iterator of chunks."""
+        """Join the stream (opening the camera if nobody else has). Returns the content type and an iterator of whole pictures (as parts)."""
         async with self._lock:
             if len(self._viewers) >= self.max_viewers:
                 raise CameraUnavailable("Too many camera viewers", 429)
             if not self.active or self._url != url:
                 await self._start(url)
             queue: asyncio.Queue = asyncio.Queue(self.queue_size)
+            if self._frame is not None:
+                queue.put_nowait(frame_part(self._frame))            # start on the newest picture instead of waiting for the next one
             self._viewers.add(queue)
             stream = self._iterate(queue)
             weakref.finalize(stream, self._release, queue)           # a viewer that vanished before its first chunk must not keep the camera open
-            return self._ctype or "", stream
+            return CONTENT_TYPE, stream
 
     async def _iterate(self, queue: asyncio.Queue) -> AsyncIterator[bytes]:
         began, sent, ended_by = time.monotonic(), 0, "viewer"
@@ -163,7 +177,6 @@ class CameraHub:
                     if not ready.done():
                         ready.set_result(ctype)
                     async for chunk in resp.content.iter_chunked(16384):
-                        self._broadcast(chunk)
                         pending = self._remember(pending + chunk)
         except asyncio.CancelledError:
             raise
@@ -187,10 +200,11 @@ class CameraHub:
             if frame is None:
                 return pending[-2 * MAX_FRAME:]
             self._frame = frame
+            self._broadcast(frame_part(frame))
 
     def _broadcast(self, chunk: bytes) -> None:
         for queue in list(self._viewers):
-            if queue.full():                                          # a slow viewer misses pictures; it never holds up the others
+            if queue.full():                                          # a slow viewer misses whole pictures; it never holds up the others
                 try:
                     queue.get_nowait()
                 except asyncio.QueueEmpty:
