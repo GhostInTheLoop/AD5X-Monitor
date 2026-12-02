@@ -17,6 +17,7 @@ log = logging.getLogger("ffdash.events")
 
 ACTIVE = {"heating", "calibrating", "printing", "paused", "pausing"}
 ENDED = ("finished", "cancelled", "failed")
+ESTIMATE_MAX_PROGRESS = 5.0  # the printer's time estimate is noted only while the print has barely begun (so it is the start-of-print estimate)
 COOL_EXPIRY = 4 * 3600       # stop waiting for the bed to cool after this long
 RUNOUT_POLLS = 2             # the current slot must be empty on this many consecutive updates
 HEATER_DROP_C = 25.0         # a heater this far under its target while printing is a fault, not a fan or a layer change
@@ -60,6 +61,7 @@ class JobEvents:
         self.runout_sent: set[int] = set()
         self.stall_key: tuple[Any, Any] | None = None
         self.stall_since, self.stall_sent = 0.0, False
+        self.estimate_s = 0          # how long the printer said the print would take, noted near its start
         self.cold_since: dict[str, float] = {}
         self.heater_sent: set[str] = set()
 
@@ -98,8 +100,18 @@ class JobEvents:
                     self.active = False
                 elif state == "ready":  # job ended without a recognised final state
                     self.active = False
+        if state == "printing" and self.active:
+            self._note_estimate(st)
         events = [self.make(n, st) for n in names]
         return events + self._watch(st, now, ended=any(n in ENDED for n in names))
+
+    def _note_estimate(self, st: dict[str, Any]) -> None:
+        """Remember how long the printer says this print will take, from the first update that has it while the print has barely begun."""
+        if self.estimate_s:
+            return
+        rem, el, prog = st.get("remaining_s"), st.get("elapsed_s"), st.get("progress")
+        if all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (rem, el, prog)) and rem > 0 and el >= 0 and prog <= ESTIMATE_MAX_PROGRESS:
+            self.estimate_s = int(el + rem)
 
     # ---- watchers
     def _watch(self, st: dict[str, Any], now: float, ended: bool) -> list[dict[str, Any]]:
@@ -174,6 +186,8 @@ class JobEvents:
         }
         if ended:
             out["filament_g"] = snap.get("filament_g") or (st.get("filament") or {}).get("weight_g", 0)
+            if self.estimate_s:
+                out["estimated_s"] = self.estimate_s
         if name == "failed":
             out["error_code"] = st.get("error_code", "")
         out.update(extra)

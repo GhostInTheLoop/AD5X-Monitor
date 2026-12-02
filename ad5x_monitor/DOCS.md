@@ -112,6 +112,13 @@ Both are stored in the add-on's own persistent storage (`/data/ffdash`), readabl
 if you uninstall the add-on. File names are part of the history; **Clear** in the card empties the print list.
 Filament weights are the printer's estimates, not measurements. The last 500 prints are kept.
 
+**How accurate is the printer's time estimate?** Near the start of each print the app notes how long the printer says it will
+take, and stores that with the print (history rows then show the real time with "est." beside it). Once you have 3 finished
+prints with an estimate, the history card says how much longer or shorter your prints really take (the median of the last 30
+finished prints, so one odd print does not skew it). With 5 or more, and a difference of 5% or more, the Job card also shows
+when the running print will probably end "at your usual pace" next to the printer's own end time. Cancelled and failed prints
+are not counted, and prints that were already well under way when the add-on started have no estimate.
+
 ## Cost of a print
 Give each spool a **Price paid** (when you add or edit it) and every print is charged for the filament it used:
 grams used x price / full spool weight. The cost appears on the history row, in the history summary, next to each

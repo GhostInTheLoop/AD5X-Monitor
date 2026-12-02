@@ -76,6 +76,24 @@ function jobTimes(st, active, prev) {
   else keep = { ...keep, elapsed: st.elapsed_s };
   return { start: keep.start, end: st.remaining_s != null ? now + st.remaining_s : null, keep };
 }
+// <accuracy>
+// How the printer's own time estimate compares with how long your finished prints really took (`a` is the server's
+// {count, ratio}). Said only when there are enough prints to mean something.
+function accuracyLine(a) {
+  if (!a || !(a.count >= 3) || !(a.ratio > 0)) return "";
+  const pct = Math.round((a.ratio - 1) * 100), n = `${a.count} finished prints`;
+  if (Math.abs(pct) < 3) return `Prints take about as long as the printer estimates (${n}).`;
+  return `Your prints take about ${Math.abs(pct)}% ${pct > 0 ? "longer" : "shorter"} than the printer estimates (${n}).`;
+}
+// When the running print will probably end at your usual pace: now + remaining x ratio, or null if there is nothing worth saying
+// (too few prints, an estimate that is usually right, or a difference of under five minutes).
+function adjustedEnd(now, remaining, a) {
+  if (!a || !(a.count >= 5) || !(a.ratio > 0) || !(remaining > 0)) return null;
+  if (Math.abs(a.ratio - 1) < 0.05) return null;
+  const end = now + remaining * a.ratio;
+  return Math.abs(end - (now + remaining)) >= 300 ? end : null;
+}
+// </accuracy>
 // An amount of money in the currency chosen in the add-on options, e.g. "£3.20".
 const money = (v) => `${(state.cfg && state.cfg.currency) || ""}${Number(v).toFixed(2)}`;
 const fmtTemp = (t) => (t == null ? "–" : `${t.toFixed(0)}°`);
@@ -167,7 +185,8 @@ function render(st) {
   const jt = jobTimes(st, active, state.jobStart);
   state.jobStart = jt.keep;
   $("s-start").textContent = jt.start != null ? `Started ${fmtClock(jt.start)}` : "";
-  $("s-end").textContent = jt.end != null ? `Ends about ${fmtClock(jt.end)}` : "";
+  const usual = jt.end != null ? adjustedEnd(st.updated_at || Math.floor(Date.now() / 1000), st.remaining_s, state.accuracy) : null;
+  $("s-end").textContent = jt.end != null ? `Ends about ${fmtClock(jt.end)}${usual != null ? ` (${fmtClock(usual)} at your usual pace)` : ""}` : "";
   $("b-pause").disabled = st.state !== "printing";
   $("b-resume").disabled = st.state !== "paused";
   $("b-cancel").disabled = !active;
@@ -1039,7 +1058,8 @@ function periodLine(label, p, fmtMoney) {
 // </period-summary>
 async function loadPeriods() {
   let d; try { d = await api("api/prints/summary"); } catch (_) { return; }
-  $("hist-periods").replaceChildren(...[periodLine("Last 7 days", d.week, money), periodLine("Last 30 days", d.month, money)].filter(Boolean).map((t) => h("div", { text: t })));
+  state.accuracy = d.accuracy || null;
+  $("hist-periods").replaceChildren(...[periodLine("Last 7 days", d.week, money), periodLine("Last 30 days", d.month, money), accuracyLine(state.accuracy)].filter(Boolean).map((t) => h("div", { text: t })));
 }
 async function loadHistory() {
   loadPeriods();
@@ -1057,7 +1077,7 @@ async function loadHistory() {
         r.error_code ? h("div", { class: "muted", text: `error ${r.error_code}` }) : null),
       h("span", { class: "pill " + (RESULT_CLASS[r.result] || ""), text: r.result }),
       h("button", { class: "btn small control-only", type: "button", text: "Print again", title: "Start this file again with the same filament slots", onclick: () => printAgain(r) }),
-      h("span", { class: "stats", text: [fmtDur(r.duration_s), r.filament_g ? `${Number(r.filament_g).toFixed(1)} g` : null, (r.filament_cost || 0) + (r.energy_cost || 0) > 0 ? money((r.filament_cost || 0) + (r.energy_cost || 0)) : null].filter(Boolean).join(" · ") })));
+      h("span", { class: "stats", text: [fmtDur(r.duration_s) + (r.estimated_s > 0 ? ` (est. ${fmtDur(r.estimated_s)})` : ""), r.filament_g ? `${Number(r.filament_g).toFixed(1)} g` : null, (r.filament_cost || 0) + (r.energy_cost || 0) > 0 ? money((r.filament_cost || 0) + (r.energy_cost || 0)) : null].filter(Boolean).join(" · ") })));
   }
 }
 $("hist-clear").addEventListener("click", async () => {

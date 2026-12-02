@@ -28,7 +28,7 @@ def preview_key(name: str) -> str:
 
 
 def _num(value: Any) -> float:
-    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) and value == value else 0.0
+    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) and value == value and abs(value) != float("inf") else 0.0
 
 
 def period_summary(recs: list[dict[str, Any]], since: float) -> dict[str, Any]:
@@ -41,6 +41,29 @@ def period_summary(recs: list[dict[str, Any]], since: float) -> dict[str, Any]:
         "filament_g": round(sum(_num(r.get("filament_g")) for r in rows), 1),
         "cost": round(sum(_num(r.get("filament_cost")) + _num(r.get("energy_cost")) for r in rows), 2),
     }
+
+
+ACCURACY_PRINTS = 30      # the newest this many finished prints (with an estimate) decide how accurate the printer's estimate is
+
+
+def accuracy(recs: list[dict[str, Any]]) -> dict[str, Any]:
+    """How long finished prints really took compared with what the printer estimated at their start.
+
+    ``ratio`` is the median of actual / estimated (1.10 = prints take 10% longer than estimated); ``count`` is how many prints it
+    is based on. Cancelled and failed prints say nothing about the estimate, so only finished ones count.
+    """
+    ratios = []
+    for r in recs:
+        est, dur = _num(r.get("estimated_s")), _num(r.get("duration_s"))
+        if r.get("result") == "finished" and est >= 60 and dur > 0 and dur / est <= 20:      # an absurd ratio is a bad record, not a slow print
+            ratios.append(dur / est)
+    ratios = ratios[-ACCURACY_PRINTS:]
+    if not ratios:
+        return {"count": 0, "ratio": None}
+    ratios.sort()
+    mid = len(ratios) // 2
+    median = ratios[mid] if len(ratios) % 2 else (ratios[mid - 1] + ratios[mid]) / 2
+    return {"count": len(ratios), "ratio": round(median, 3)}
 
 
 SNAPSHOTS_KEPT = 60
@@ -153,7 +176,8 @@ class DataStore:
             self.health.failed("the print log could not be saved", err)
 
     PRINT_FIELDS = {"ended": int, "started": int, "file": str, "result": str, "duration_s": (int, float), "progress": (int, float),
-                    "filament_g": (int, float), "error_code": str, "filament_cost": (int, float), "energy_cost": (int, float)}
+                    "filament_g": (int, float), "error_code": str, "filament_cost": (int, float), "energy_cost": (int, float),
+                    "estimated_s": (int, float)}
 
     @classmethod
     def clean_print(cls, rec: Any) -> dict[str, Any] | None:
@@ -225,7 +249,7 @@ class DataStore:
         """Totals for the last 7 and 30 days, from the prints that ended in them."""
         now = float(now if now is not None else time.time())
         recs = self._read_prints()
-        return {"week": period_summary(recs, now - 7 * 86400), "month": period_summary(recs, now - 30 * 86400)}
+        return {"week": period_summary(recs, now - 7 * 86400), "month": period_summary(recs, now - 30 * 86400), "accuracy": accuracy(recs)}
 
     # ---- camera pictures taken when a print ended (JPEG, one per print, the newest SNAPSHOTS_KEPT are kept)
     @staticmethod

@@ -99,3 +99,13 @@ def test_the_dialogs_warn_when_a_spool_cannot_cover_everything_sent_to_its_slot(
     assert "shortfall ok" in r.stdout
     js = APP_JS.read_text(encoding="utf-8")
     assert "Not enough filament: slot" in js and "shortfalls(items.map" in js
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_the_page_says_how_accurate_the_printers_estimate_is_and_when_it_will_probably_end():
+    r = subprocess.run(["node", str(ROOT / "tests/js/accuracy_check.js"), str(APP_JS)], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "accuracy ok" in r.stdout
+    js = APP_JS.read_text(encoding="utf-8")
+    for needle in ("accuracyLine(state.accuracy)", "adjustedEnd(st.updated_at", "at your usual pace", "(est. ${fmtDur(r.estimated_s)})"):
+        assert needle in js, needle
