@@ -48,6 +48,9 @@ main { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)
 #chart { width: 100%; height: 170px; display: block; }
 .files li.open-trace { flex-wrap: wrap; }
 .trace-box { flex: 0 0 100%; min-width: 0; }
+.pics-box { flex: 0 0 100%; min-width: 0; display: grid; gap: 6px; }
+.files .pics-box img.pic { width: 100%; height: auto; max-height: 420px; border-radius: 8px; object-fit: contain; flex: none; background: var(--bar); }
+.pics-box input[type=range] { width: 100%; }
 .trace-box canvas { width: 100%; height: 150px; display: block; }
 .legend { font-size: .8rem; color: var(--muted); display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 4px; }
 .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }

@@ -46,6 +46,7 @@ def env_from_options(opts: dict) -> dict[str, str]:
         "FF_HA_TOKEN": (os.environ.get("SUPERVISOR_TOKEN", "") if opts.get("ha_entities", True) else ""),
         "FF_COOLED_BELOW": str(opts.get("cooled_below_c", 40)),
         "FF_STALL_MINUTES": str(opts.get("stall_minutes", 20)),
+        "FF_PROGRESS_MINUTES": str(opts.get("progress_picture_minutes", 0) or 0),
         "FF_SPOOL_LOW_G": str(opts.get("spool_low_g", 50)),
         "FF_SCAN_NETWORK": str(opts.get("scan_network", "") or "").strip(),
         "FF_READ_ONLY": "1" if opts.get("read_only") else "0",

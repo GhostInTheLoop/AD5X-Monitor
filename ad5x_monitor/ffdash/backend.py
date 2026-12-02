@@ -20,6 +20,7 @@ from urllib.parse import urlparse
 from .config import Settings
 from .events import Notifier
 from .hass import HomeAssistant
+from .camerahub import CameraUnavailable
 from .snapshot import capture_jpeg
 from .jobs import JobTracker
 from .maintenance import MaintenanceStore
@@ -128,7 +129,8 @@ class RealBackend:
         self.maintenance = MaintenanceStore(self._store)
         self._ha = HomeAssistant(settings.ha_token, settings.ha_api, spools=self.spools, low_g=settings.spool_low_g, maintenance=self.maintenance)
         self._jobs = JobTracker(Notifier(settings.webhook_url), self._store, settings.cooled_below, settings.stall_minutes, spools=self.spools, ha=self._ha, maintenance=self.maintenance,
-                               kwh_price=settings.kwh_price, printer_watts=settings.printer_watts, snapshot=self._take_snapshot)
+                               kwh_price=settings.kwh_price, printer_watts=settings.printer_watts, snapshot=self._take_snapshot,
+                               picture=self._progress_picture, picture_minutes=settings.progress_minutes)
         self._lib_warnings = _LibraryWarnings()
         self._camera_asked = -1e9
         self._detected_camera: tuple[str, float] = ("", -1e9)
@@ -437,6 +439,17 @@ class RealBackend:
             if data:
                 self._store.save_snapshot(rec["ended"], data)
 
+    async def _progress_picture(self) -> bytes | None:
+        """One camera picture for the print's progress strip; shares the camera connection with anyone watching (never opens a second one)."""
+        url = self.camera_url
+        if not url:
+            return None
+        hub = getattr(self, "camera_hub", None)
+        try:
+            return await hub.frame(url, wait=4.0) if hub is not None else await capture_jpeg(url)
+        except CameraUnavailable:
+            return None
+
     def prints_summary(self) -> dict[str, Any]:
         return self._store.summary()
 
@@ -712,7 +725,8 @@ class MockBackend:
         self.maintenance = MaintenanceStore(self._store)
         self._ha = HomeAssistant(settings.ha_token, settings.ha_api, spools=self.spools, low_g=settings.spool_low_g, maintenance=self.maintenance)
         self._jobs = JobTracker(Notifier(settings.webhook_url), self._store, settings.cooled_below, settings.stall_minutes, spools=self.spools, ha=self._ha, maintenance=self.maintenance,
-                               kwh_price=settings.kwh_price, printer_watts=settings.printer_watts, snapshot=self._take_snapshot)
+                               kwh_price=settings.kwh_price, printer_watts=settings.printer_watts, snapshot=self._take_snapshot,
+                               picture=self._progress_picture, picture_minutes=settings.progress_minutes)
         self.fans = {"cooling": 100, "chamber": 0}
         self._layer_cache: dict[str, int] = {}
         self.slots = [
@@ -759,6 +773,17 @@ class MockBackend:
             data = (hub.latest_frame() if hub is not None else None) or await capture_jpeg(url)     # never a second connection to a one-viewer camera
             if data:
                 self._store.save_snapshot(rec["ended"], data)
+
+    async def _progress_picture(self) -> bytes | None:
+        """One camera picture for the print's progress strip; shares the camera connection with anyone watching (never opens a second one)."""
+        url = self.camera_url
+        if not url:
+            return None
+        hub = getattr(self, "camera_hub", None)
+        try:
+            return await hub.frame(url, wait=4.0) if hub is not None else await capture_jpeg(url)
+        except CameraUnavailable:
+            return None
 
     def prints_summary(self) -> dict[str, Any]:
         return self._store.summary()

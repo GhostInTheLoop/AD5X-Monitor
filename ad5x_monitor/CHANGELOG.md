@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.24.0
+- **Progress pictures (optional).** The new option **Progress pictures (minutes)** takes a camera picture that often while a print
+  runs and keeps them with the print; history rows get a **Pictures** button with a slider to scrub through them. It is off
+  by default (0) because it uses the camera connection; the pictures share the live view's single connection, at most 48 are
+  kept per print and the newest 10 prints keep theirs.
+
 ## 0.23.0
 - **Temperature graph for each past print.** The nozzle and bed temperature (with their targets) are sampled every 30 seconds
   during a print and saved with it. History rows then have a **Temperatures** button that opens that print's graph. The newest 60

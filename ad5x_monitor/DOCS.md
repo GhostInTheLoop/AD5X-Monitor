@@ -17,6 +17,7 @@
 | Max nozzle / bed | Upper limits for temperature targets; set them for your printer |
 | Bed cooled alert | Temperature (°C) the bed must drop to after a print for the `cooled` alert (default 40) |
 | Stalled print alert | Minutes without progress before the `stalled` alert (default 20) |
+| Progress pictures | A camera picture every this many minutes during a print (5 to 120; **0 = off**, the default). See "Progress pictures" below |
 | Slicer export folder | Folder (read-only) your slicer saves sliced files into (default `/share/orcaslicer`); empty turns it off |
 | Slicer web address | Optional address of your slicer's web page, shown as an **Open OrcaSlicer** link |
 | Low spool alert | Grams at or below which the spool in use counts as low (default 50, 0 = off) |
@@ -217,6 +218,18 @@ that does not answer within a few seconds, or a picture that is not a normal JPE
 address the printer itself reports is contacted. The newest 60 pictures are kept in the add-on's data folder (about 50-150 KB
 each) and **Clear** on the history removes them too. They show whatever the camera sees, so think about that before sharing.
 Time-lapse is not included.
+
+## Progress pictures
+
+Set **Progress pictures** in the add-on options to a number of minutes (5 to 120) and the app takes a camera picture that
+often while a print is running, then keeps them with the print. A history row that has pictures shows a **Pictures** button: it
+opens the newest picture with a slider to scrub back through how the print grew ("Picture 3 of 12 · 30 min into the print").
+
+It is **off (0) by default**, because it uses the camera connection: many printer cameras serve only one viewer at a time, and I
+cannot tell whether yours would disturb the printer's own time-lapse. Try 10 minutes on a print and check that the printer's
+time-lapse still comes out. The pictures use the same single shared connection as the live view (so they never fight with it),
+at most 48 are kept per print, and the newest 10 prints keep theirs (a picture is roughly 50 to 150 KB). If the camera does not
+answer, that picture is simply skipped. **Clear** in the history card removes them.
 
 ## Export and weekly summary
 Under **Print history**, two lines show the last 7 and the last 30 days: number of prints (and how many finished), print hours,
