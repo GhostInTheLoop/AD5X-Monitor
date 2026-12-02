@@ -1,4 +1,4 @@
-"""When live video will not play, a picture refreshed about once a second from the same single camera connection."""
+"""When live video will not play, a picture refreshed about three times a second from the same single camera connection."""
 import asyncio
 import sys
 from pathlib import Path
