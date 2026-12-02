@@ -69,6 +69,8 @@ class JobTracker:
                 "result": END_RESULT[ev["event"]], "duration_s": dur, "progress": ev.get("progress", 0),
                 "filament_g": ev.get("filament_g", 0),
             }
+            if ev.get("estimated_s"):
+                rec["estimated_s"] = int(ev["estimated_s"])           # what the printer said it would take, to learn how accurate it is
             if ev["event"] == "failed":
                 rec["error_code"] = ev.get("error_code", "")
             if used_mapping:

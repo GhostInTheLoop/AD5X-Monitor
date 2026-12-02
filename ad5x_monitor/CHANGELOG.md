@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.22.0
+- **Estimate accuracy.** The app now notes the printer's time estimate at the start of each print and keeps it with the print.
+  History rows show the real time with the estimate beside it; the history card says how much longer (or shorter) your finished
+  prints really take than the printer says; and once there are enough prints, the Job card adds "(HH:MM at your usual pace)"
+  next to the end time. Older prints have no estimate and are simply left out.
+
 ## 0.21.0
 - **Backup and restore.** A new **Backup** card downloads one file with your spools (and their usage log), maintenance jobs and
   hours, and print history, and **Restore…** loads it back. The file is checked completely before anything changes, you are shown
