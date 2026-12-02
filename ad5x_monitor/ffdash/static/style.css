@@ -1,12 +1,23 @@
-:root {
+:root {                                   /* dark is the default: the "control room" look */
+  color-scheme: dark;
+  --bg: #0d1117; --card: #161b22; --text: #e6edf3; --muted: #9aa7b4; --line: #262d36;
+  --accent: #4c9aff; --accent-text: #06142b; --danger: #ff8a80; --ok: #6ee7a0; --warn: #fbbf24;
+  --mask: rgba(22,27,34,.6); --ghost: rgba(160,170,185,.30); --nozzle: #ff9b6b; --bed: #6cb2ff; --chamber: #5fd47c; --bar: #262d36; --field: #0d1117;
+}
+/* The server puts data-theme="dark" | "light" | "auto" on <html> (the Theme option); "auto" follows the device. */
+:root[data-theme="light"] {
+  color-scheme: light;
   --bg: #f4f5f7; --card: #ffffff; --text: #16181d; --muted: #5d6573; --line: #e1e4ea;
   --accent: #2563eb; --accent-text: #ffffff; --danger: #c62828; --ok: #1b7f3b; --warn: #a15c00;
-  --mask: rgba(255,255,255,.55); --ghost: rgba(110,120,135,.38); --nozzle: #d9480f; --bed: #1c7ed6; --chamber: #2f9e44; --bar: #e8ebf1;
+  --mask: rgba(255,255,255,.55); --ghost: rgba(110,120,135,.38); --nozzle: #d9480f; --bed: #1c7ed6; --chamber: #2f9e44; --bar: #e8ebf1; --field: #ffffff;
 }
-@media (prefers-color-scheme: dark) {
-  :root { --bg: #0f1115; --card: #181b21; --text: #e8eaee; --muted: #9aa3b2; --line: #2a2f39;
-    --accent: #6ea0ff; --accent-text: #0b1020; --danger: #ff7b72; --ok: #4cc66f; --warn: #e3a04a;
-    --mask: rgba(24,27,33,.6); --ghost: rgba(160,170,185,.30); --nozzle: #ff8a5c; --bed: #5aa9ff; --chamber: #5fd47c; --bar: #262b34; }
+@media (prefers-color-scheme: light) {
+  :root[data-theme="auto"] {
+    color-scheme: light;
+    --bg: #f4f5f7; --card: #ffffff; --text: #16181d; --muted: #5d6573; --line: #e1e4ea;
+    --accent: #2563eb; --accent-text: #ffffff; --danger: #c62828; --ok: #1b7f3b; --warn: #a15c00;
+    --mask: rgba(255,255,255,.55); --ghost: rgba(110,120,135,.38); --nozzle: #d9480f; --bed: #1c7ed6; --chamber: #2f9e44; --bar: #e8ebf1; --field: #ffffff;
+  }
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -25,8 +36,6 @@ main { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)
 .job-info { flex: 1; min-width: 0; }
 .thumb { width: 96px; height: 96px; border-radius: 8px; object-fit: cover; background: var(--bar); flex: none; }
 .file { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-bottom: 8px; }
-.bar { height: 10px; background: var(--bar); border-radius: 99px; overflow: hidden; }
-.bar-fill { height: 100%; width: 0; background: var(--accent); transition: width .4s; }
 .sub { display: block; color: var(--muted); font-size: .8rem; font-variant-numeric: tabular-nums; }
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; margin-top: 12px; }
 .v { font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -56,7 +65,7 @@ main { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)
 .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
 .c-nozzle { background: var(--nozzle); } .c-bed { background: var(--bed); } .c-chamber { background: var(--chamber); }
 .inline-form { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
-input, select { font: inherit; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--text); }
+input, select { font: inherit; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--field); color: var(--text); }
 input[type=number] { width: 84px; }
 .slots { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px; margin-bottom: 8px; }
 .slot { border: 1px solid var(--line); border-radius: 10px; padding: 8px; display: flex; gap: 8px; align-items: center; }
@@ -86,7 +95,6 @@ dialog::backdrop { background: rgba(0,0,0,.5); }
 .toast.err { background: var(--danger); color: #fff; }
 .readonly .control-only, .readonly #job-actions, .readonly .file-start { display: none !important; }
 @media (max-width: 520px) { .job-body { flex-direction: column; align-items: stretch; } .thumb { width: 72px; height: 72px; } main { padding: 12px; } }
-@media (prefers-reduced-motion: reduce) { .bar-fill { transition: none; } }
 
 .head-actions { display: flex; gap: 8px; }
 #upload-status { margin: 6px 0; font-variant-numeric: tabular-nums; }
@@ -149,3 +157,70 @@ dialog::backdrop { background: rgba(0,0,0,.5); }
 h3.sub { margin: 0 0 6px; font-size: .95rem; font-weight: 650; }
 
 a.btn { text-decoration: none; display: inline-block; }
+
+
+/* ================= Design B: dark control room (colours come from the theme variables above) ================= */
+body { font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif; }
+.card h2, h3.sub { font-size: .78rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.card h2 { margin-bottom: 14px; }
+.k { text-transform: uppercase; letter-spacing: .05em; font-size: .72rem; }
+.card { border-radius: 14px; padding: 20px; }
+.top { padding: 12px 24px; }
+.top h1 { font-size: 1.35rem; letter-spacing: -.01em; }
+#conn::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: currentColor; margin-right: 7px; }
+.pill { border-radius: 7px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; font-size: .72rem; padding: 4px 10px; }
+.btn { min-height: 40px; border-radius: 9px; font-weight: 500; }
+.btn.small { min-height: 32px; }
+.btn-primary { font-weight: 600; }
+a.btn { display: inline-flex; align-items: center; }
+
+/* page grid: the job and the camera side by side, then the cards in rows */
+main { grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 16px; padding: 20px 24px 40px; max-width: 1240px; }
+main > .card { grid-column: 1 / -1; }
+@media (min-width: 980px) {
+  main:has(#card-cam:not([hidden])) > .job { grid-column: 1 / span 7; grid-row: 1; }
+  main:has(#card-cam:not([hidden])) > #card-cam { grid-column: 8 / -1; grid-row: 1; }
+  main > .temps, main > #card-printer { grid-column: span 6; }
+}
+
+/* the job: media, progress ring, numbers */
+.job-body { flex-wrap: wrap; align-items: center; gap: 22px; }
+.media-box { width: 150px; height: 150px; }
+.media-hint { max-width: 150px; }
+.ring { position: relative; width: 170px; height: 170px; flex: none; }
+.ring svg { width: 100%; height: 100%; display: block; }
+.ring-track { fill: none; stroke: var(--bar); stroke-width: 14; }
+.ring-fill { fill: none; stroke: var(--accent); stroke-width: 14; stroke-linecap: round; visibility: hidden; transition: stroke-dasharray .5s; }
+.ring-fill.on { visibility: visible; }
+.ring-text { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; }
+.ring-pct { font-size: 2rem; font-weight: 700; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.ring-layer { font-size: .78rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.job-info { flex: 1 1 230px; }
+.job .file { font-size: 1.2rem; margin-bottom: 14px; }
+.job .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 22px; margin-top: 0; }
+.job .stats .v { font-size: 1.7rem; font-weight: 600; line-height: 1.15; letter-spacing: -.01em; display: block; }
+#s-cost { margin-top: 12px; }
+#job-actions .btn { min-height: 44px; padding: 0 22px; font-weight: 600; }
+#job-actions .btn:disabled { display: none; }                         /* only the buttons that can be used now */
+
+/* temperatures: big coloured numbers */
+.temp-grid { gap: 36px; }
+.temp .big { font-size: 2.3rem; font-weight: 700; letter-spacing: -.02em; }
+#t-nozzle { color: var(--nozzle); } #t-bed { color: var(--bed); } #t-chamber { color: var(--chamber); }
+
+/* filament: every slot shows how much of its spool is left */
+.slots { grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
+.slot { padding: 12px; align-items: flex-start; border-radius: 12px; }
+.slot.active { outline: 2px solid var(--accent); outline-offset: 2px; border-color: transparent; }
+.slot-text { flex: 1; min-width: 0; }
+.slot-bar { height: 6px; background: var(--bar); border-radius: 99px; overflow: hidden; margin: 7px 0 4px; }
+.slot-bar > div { height: 100%; background: var(--accent); border-radius: 99px; }
+.slot-bar.low > div { background: var(--warn); }
+.swatch { border-color: color-mix(in srgb, var(--muted) 55%, transparent); }
+
+/* the other cards keep their layout; only softer rows */
+.files li { border-radius: 12px; }
+dialog { border-radius: 16px; }
+.toast { border-radius: 12px; }
+@media (max-width: 520px) { main { padding: 12px 12px 32px; } .top { padding: 10px 14px; } .media-box { width: 120px; height: 120px; } }
+@media (prefers-reduced-motion: reduce) { .ring-fill { transition: none; } }

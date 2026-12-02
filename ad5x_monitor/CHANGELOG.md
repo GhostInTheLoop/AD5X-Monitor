@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.26.0
+- **A new look: the dark "control room" design.** The Job card now has a progress ring with the layer count inside it, and
+  large Remaining and Elapsed times; the camera sits beside it when there is one; temperatures are big coloured numbers; every
+  filament slot shows a bar of how much of its spool is left (amber when it is running low); and only the job buttons that can
+  be used right now are shown. Everything else on the page is the same as before and works the same: spools, maintenance, print
+  history (with graphs, pictures and estimates), the queue, files, backup, the camera fallbacks, the read-only view and every
+  dialog. On a phone the cards stack.
+- **New option: Theme.** **Dark** (the default), **Light**, or **Auto**, which follows your device's light or dark setting. The
+  page is sent with its theme already applied, so it does not flash the wrong colours while loading.
+
 ## 0.25.0
 - **Print queue.** A **Queue** button on every file adds it (with its bed-levelling choice and filament slots) to a new **Print
   queue** card; arrange the files with Up / Down / Remove. **Start next** starts the first one after you confirm that the plate is

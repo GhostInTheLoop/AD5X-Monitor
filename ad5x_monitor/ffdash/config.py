@@ -35,6 +35,15 @@ def _progress_minutes(raw: str) -> int:
     return 0 if value <= 0 else max(5, min(120, value))
 
 
+THEMES = ("dark", "light", "auto")
+
+
+def _theme(raw: str) -> str:
+    """dark, light, or auto (follow the device); anything else is the default, dark."""
+    value = (raw or "").strip().lower()
+    return value if value in THEMES else "dark"
+
+
 @dataclass(frozen=True)
 class Settings:
     printer_host: str = ""
@@ -76,6 +85,7 @@ class Settings:
     printer_watts: int = 0               # the printer's average power draw while printing (0 = do not count electricity)
     cooled_below: int = 40        # "bed cooled" alert: bed temperature (C) the bed must drop below after a print
     stall_minutes: int = 20       # "stalled" alert: minutes without progress while printing
+    theme: str = "dark"           # the look of the page: "dark", "light", or "auto" (follow the device)
     progress_minutes: int = 0     # a camera picture every this many minutes during a print (0 = off)
     spool_low_g: int = 50         # "spool_low" alert: remaining grams at or below which a spool counts as low (0 = off)
     # Where history and the print log are kept (the add-on's /data). Empty: print log in memory only.
@@ -125,6 +135,7 @@ class Settings:
             stall_minutes=max(5, min(240, int(e.get("FF_STALL_MINUTES", "20")))),
             spool_low_g=max(0, min(500, int(e.get("FF_SPOOL_LOW_G", "50")))),
             progress_minutes=_progress_minutes(e.get("FF_PROGRESS_MINUTES", "0")),
+            theme=_theme(e.get("FF_THEME", "dark")),
         )
         s.validate(insecure_ok=_flag(e.get("FF_INSECURE_ALLOW_NO_AUTH")))
         return s

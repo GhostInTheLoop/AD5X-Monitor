@@ -40,15 +40,17 @@
             <button type="button" class="btn small" data-view="thumb" aria-pressed="false">Model</button>
           </div>
         </div>
+        <div class="ring" id="ring" role="progressbar" aria-label="Print progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+          <svg viewBox="0 0 200 200" aria-hidden="true"><circle class="ring-track" cx="100" cy="100" r="86"></circle><circle class="ring-fill" id="ring-fill" cx="100" cy="100" r="86" pathLength="100" stroke-dasharray="0 100" transform="rotate(-90 100 100)"></circle></svg>
+          <div class="ring-text"><span id="s-progress" class="ring-pct">–</span><span class="ring-layer">Layer <span id="s-layer">–</span></span></div>
+        </div>
         <div class="job-info">
           <div id="job-file" class="file">No active job</div>
-          <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" id="bar"><div id="bar-fill" class="bar-fill"></div></div>
           <div class="stats">
-            <div><span class="k">Progress</span><span id="s-progress" class="v">–</span><span id="s-cost" class="sub"></span></div>
-            <div><span class="k">Layer</span><span id="s-layer" class="v">–</span></div>
-            <div><span class="k">Elapsed</span><span id="s-elapsed" class="v">–</span><span id="s-start" class="sub"></span></div>
             <div><span class="k">Remaining</span><span id="s-remaining" class="v">–</span><span id="s-end" class="sub"></span></div>
+            <div><span class="k">Elapsed</span><span id="s-elapsed" class="v">–</span><span id="s-start" class="sub"></span></div>
           </div>
+          <span id="s-cost" class="sub"></span>
         </div>
       </div>
       <div class="actions" id="job-actions">
@@ -58,6 +60,14 @@
         <button class="btn" id="b-clear">Clear platform</button>
       </div>
       <div id="error-line" class="error-line" hidden></div>
+    </section>
+
+    <section class="card wide" id="card-cam" aria-labelledby="h-cam" hidden>
+      <h2 id="h-cam">Camera</h2>
+      <img id="cam" class="cam" alt="Live camera">
+      <div id="cam-msg" class="muted" hidden><span id="cam-msg-text"></span> <button class="btn small" id="cam-retry" type="button">Try again</button>
+        <button class="btn small btn-ghost" id="cam-test" type="button">Run camera tests</button>
+        <ul id="cam-diag" class="muted" hidden></ul></div>
     </section>
 
     <section class="card temps" aria-labelledby="h-temps">
@@ -82,13 +92,7 @@
       </form>
     </section>
 
-    <section class="card" aria-labelledby="h-fil" id="card-fil">
-      <h2 id="h-fil">Filament</h2>
-      <div id="slots" class="slots"></div>
-      <div class="muted" id="fil-line"></div>
-    </section>
-
-    <section class="card" aria-labelledby="h-ctl">
+    <section class="card" id="card-printer" aria-labelledby="h-ctl">
       <h2 id="h-ctl">Printer</h2>
       <dl class="kv" id="kv"></dl>
       <div class="control-only ctl">
@@ -100,12 +104,10 @@
       </div>
     </section>
 
-    <section class="card wide" id="card-cam" aria-labelledby="h-cam" hidden>
-      <h2 id="h-cam">Camera</h2>
-      <img id="cam" class="cam" alt="Live camera">
-      <div id="cam-msg" class="muted" hidden><span id="cam-msg-text"></span> <button class="btn small" id="cam-retry" type="button">Try again</button>
-        <button class="btn small btn-ghost" id="cam-test" type="button">Run camera tests</button>
-        <ul id="cam-diag" class="muted" hidden></ul></div>
+    <section class="card" aria-labelledby="h-fil" id="card-fil">
+      <h2 id="h-fil">Filament</h2>
+      <div id="slots" class="slots"></div>
+      <div class="muted" id="fil-line"></div>
     </section>
 
     <section class="card wide" id="card-spools" aria-labelledby="h-spools">

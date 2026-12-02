@@ -302,7 +302,7 @@ def test_the_job_card_shows_start_and_estimated_end_times():
     root = Path(__file__).parent.parent / "ad5x_monitor/ffdash/static"
     js, html = (root / "app.js").read_text(), (root / "index.html").read_text()
     assert 'id="s-start" class="sub"' in html and 'id="s-end" class="sub"' in html     # small lines under Elapsed and Remaining
-    assert html.index('id="s-elapsed"') < html.index('id="s-start"') < html.index('id="s-remaining"') < html.index('id="s-end"')
+    assert html.index('id="s-remaining"') < html.index('id="s-end"') < html.index('id="s-elapsed"') < html.index('id="s-start"')        # the end under Remaining, the start under Elapsed
     assert "`Started ${fmtClock(jt.start)}`" in js and "`Ends about ${fmtClock(jt.end)}${usual != null ?" in js
     assert "function jobTimes" in js and "const fmtClock" in js
     assert "now - st.elapsed_s" in js and "now + st.remaining_s" in js           # start = now - elapsed, end = now + remaining

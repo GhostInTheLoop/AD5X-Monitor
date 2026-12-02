@@ -29,7 +29,7 @@ from .maintenance import MaintenanceError
 from . import backup as backup_file
 from .queue import QueueError
 from .backend import IDLE_STATES, Backend, CommandError, make_backend, sniff_image_type
-from .config import Settings, is_loopback
+from .config import THEMES, Settings, is_loopback
 from .slicer import SlicerFolder
 from .spools import SpoolError
 from .toolpath import pack
@@ -945,6 +945,15 @@ def create_app(settings: Settings, backend: Backend | None = None, manage_backen
         need_control(request, f"queue-remove {qid[:8]}")
         queue_call(backend.queue.remove, qid)
         return backend.queue.view()
+
+    # The page itself carries the theme from the start (data-theme on <html>), so it never flashes the wrong colours.
+    theme = settings.theme if settings.theme in THEMES else "dark"            # only ever one of the three words, never free text
+    index_html = (STATIC / "index.html").read_text(encoding="utf-8").replace('<html lang="en">', f'<html lang="en" data-theme="{theme}">', 1)
+
+    @app.get("/", include_in_schema=False)
+    @app.get("/index.html", include_in_schema=False)
+    async def index_page():
+        return Response(index_html, media_type="text/html; charset=utf-8")
 
     app.mount("/", StaticFiles(directory=STATIC, html=True), name="static")
     return app

@@ -17,6 +17,7 @@
 | Max nozzle / bed | Upper limits for temperature targets; set them for your printer |
 | Bed cooled alert | Temperature (°C) the bed must drop to after a print for the `cooled` alert (default 40) |
 | Stalled print alert | Minutes without progress before the `stalled` alert (default 20) |
+| Theme | **Dark** (the default), **Light**, or **Auto** (follows the device's light or dark setting) |
 | Progress pictures | A camera picture every this many minutes during a print (5 to 120; **0 = off**, the default). See "Progress pictures" below |
 | Slicer export folder | Folder (read-only) your slicer saves sliced files into (default `/share/orcaslicer`); empty turns it off |
 | Slicer web address | Optional address of your slicer's web page, shown as an **Open OrcaSlicer** link |
