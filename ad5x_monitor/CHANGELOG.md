@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.27.0
+- **Live camera video that works behind Home Assistant's panel.** The cause is now known and reproduced: Home Assistant's panel
+  sends the browser the video stream's content type without its `boundary=` part, and without it the browser cannot cut the
+  stream into pictures, so the live video stopped after a fraction of a second (it worked on the read-only port, where nothing is in
+  between). The page now reads the stream itself and cuts the pictures out from their lengths, which needs no header at all. I
+  tested it through a proxy that behaves like Home Assistant's, where the old way failed and the new way plays.
+- **A plainer fallback.** If live video still cannot play, the card shows the picture that refreshes about three times a second, says
+  why in one sentence and points to the read-only port for live video. It no longer shows **Try again** or **Run camera tests**
+  there (they stay for the case where there is no picture at all), and it no longer probes the camera before falling back.
+
 ## 0.26.0
 - **A new look: the dark "control room" design.** The Job card now has a progress ring with the layer count inside it, and
   large Remaining and Elapsed times; the camera sits beside it when there is one; temperatures are big coloured numbers; every

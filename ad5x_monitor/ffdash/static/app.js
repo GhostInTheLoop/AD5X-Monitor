@@ -475,29 +475,105 @@ function drawChart(hist, cv = $("chart"), opts = {}) {
 }
 
 // ------------------------------------------------------------ camera
-const camera = { failed: false, asked: false, snapshots: false, errors: 0, timer: null };
+const camera = { failed: false, asked: false, snapshots: false, errors: 0, timer: null, live: null };
+// <livestream>
+// The live video is a stream of parts, each `--ffdashframe`, a few header lines including Content-Length, a blank line, that many
+// bytes of JPEG, and a line break. The page cuts the pictures out itself instead of letting the browser's own multipart reader
+// do it, because Home Assistant's panel drops the `boundary=` part of the content type, which that reader cannot work without.
+// Takes the bytes received so far; returns the whole pictures in them and the bytes left over. Throws if the stream is not in that form.
+const LIVE_MAX_FRAME = 3 * 1024 * 1024;
+function livePictures(buf) {
+  const frames = [];
+  let at = 0;
+  for (;;) {
+    while (at < buf.length && (buf[at] === 13 || buf[at] === 10)) at++;                      // the line break after the previous picture
+    let end = -1;
+    for (let i = at; i + 3 < buf.length; i++) if (buf[i] === 13 && buf[i + 1] === 10 && buf[i + 2] === 13 && buf[i + 3] === 10) { end = i; break; }
+    if (end < 0) {
+      if (buf.length - at > 2048) throw new Error("no end of the part header");               // a header is short: this is not our stream
+      break;
+    }
+    let head = ""; for (let i = at; i < end; i++) head += String.fromCharCode(buf[i]);
+    const m = /^content-length:[ \t]*(\d+)[ \t]*$/im.exec(head);
+    if (!head.startsWith("--") || !m) throw new Error("not a camera part");
+    const size = Number(m[1]);
+    if (!(size > 0) || size > LIVE_MAX_FRAME) throw new Error("bad picture size");
+    if (buf.length < end + 4 + size) break;                                                  // the picture has not all arrived yet
+    frames.push(buf.slice(end + 4, end + 4 + size));
+    at = end + 4 + size;
+  }
+  return { frames, rest: buf.slice(at) };
+}
+// </livestream>
+function stopLive() {
+  const live = camera.live;
+  if (!live) return;
+  camera.live = null;
+  live.ctrl.abort();
+  if (live.url) URL.revokeObjectURL(live.url);
+  $("cam").removeAttribute("src");                // frees the camera and the proxy
+}
+function startLive() {
+  const img = $("cam"), live = { ctrl: new AbortController(), url: null, began: Date.now(), pictures: 0 };
+  camera.live = live;
+  const show = (jpeg) => {
+    const url = URL.createObjectURL(new Blob([jpeg], { type: "image/jpeg" }));
+    const old = live.url; live.url = url; img.src = url;
+    if (old) setTimeout(() => URL.revokeObjectURL(old), 1000);
+    live.pictures++;
+  };
+  (async () => {
+    const res = await fetch("api/camera", { credentials: "same-origin", signal: live.ctrl.signal });
+    if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
+    const reader = res.body.getReader();
+    let buf = new Uint8Array(0);
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return;
+      const joined = new Uint8Array(buf.length + value.length); joined.set(buf); joined.set(value, buf.length);
+      const got = livePictures(joined);
+      buf = got.rest;
+      if (got.frames.length) show(got.frames[got.frames.length - 1]);                       // only the newest of what arrived together
+    }
+  })().then(() => liveEnded(live), () => liveEnded(live));
+}
+function liveEnded(live) {
+  if (camera.live !== live) return;               // we stopped it ourselves
+  camera.live = null;
+  if (live.url) URL.revokeObjectURL(live.url);
+  const img = $("cam");
+  img.removeAttribute("src");
+  if (Date.now() - live.began > 20000 && live.pictures > 20) {   // it played for a good while and then ended: just start it again
+    camera.asked = false;
+    if (state.status) setupCamera(state.status);
+    return;
+  }
+  liveFailed();
+}
 function setupCamera(st) {
-  const card = $("card-cam"), img = $("cam");
+  const card = $("card-cam");
   card.hidden = !st.caps.camera;
   const want = st.caps.camera && !document.hidden && !camera.failed && !camera.snapshots;
-  if (want && !img.getAttribute("src")) img.src = "api/camera";
-  if (!want && !camera.snapshots && img.getAttribute("src")) img.removeAttribute("src"); // frees the proxy slot
+  if (want && !camera.live) startLive();
+  if (!want && camera.live) stopLive();                                                     // frees the proxy slot
 }
 document.addEventListener("visibilitychange", () => { if (state.status) setupCamera(state.status); });
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 async function startCamera() {                 // the printer's camera stream can be off until it is asked to start
   try { await api("api/camera/start", {}); await pause(2500); } catch (_) { /* read-only, or the printer did not answer: just try again */ }
 }
-function showCameraNote(text, withTests) {
-  $("cam-msg-text").textContent = text; $("cam-msg").hidden = false; $("cam-test").hidden = !withTests;
+function showCameraNote(text, withButtons) {       // the Try again and Run camera tests buttons only when there is no picture at all
+  $("cam-msg-text").textContent = text; $("cam-msg").hidden = false;
+  $("cam-test").hidden = !withButtons; $("cam-retry").hidden = !withButtons;
 }
 // When live video will not play (the camera works, but the video does not reach this browser), show a picture that is refreshed
 // about three times a second instead. It uses the same single connection to the camera.
-function startSnapshots(why) {
+function startSnapshots() {
   camera.snapshots = true; camera.errors = 0;
   const img = $("cam");
   img.hidden = false;
-  showCameraNote(`Live video would not play${why ? " (" + why + ")" : ""}, so this picture refreshes about three times a second.`, true);
+  showCameraNote("Live video could not be played here, so this picture refreshes about three times a second. Home Assistant's panel is known to cut live video off; "
+    + "the read-only view on its own port (8788) plays it live.", false);
   const GAP = 350;                              // ms between the starts of two requests; a slow answer simply delays the next one
   let began = 0;
   const tick = () => {
@@ -521,16 +597,9 @@ async function cameraWhy() {                  // what the server saw, in a few w
     return v ? `the live video ran for ${v.seconds} s and ${v.kilobytes} KB, then ${v.ended_by === "camera" ? "the camera ended it" : "the browser ended it"}` : "";
   } catch (_) { return ""; }
 }
-$("cam").addEventListener("error", async () => {
+async function liveFailed() {                  // the live video ended or could not start
   const img = $("cam");
-  if (camera.snapshots) {                       // a refreshed picture failed: try a few times, then say why
-    camera.errors += 1;
-    if (camera.errors < 3) { camera.timer = setTimeout(() => { img.src = "api/camera/frame?t=" + Date.now(); }, 1500); return; }
-    stopSnapshots(); img.removeAttribute("src"); img.hidden = true; camera.failed = true;
-    showCameraNote((await cameraWhy()) || "The camera did not send a picture.", true);
-    return;
-  }
-  img.removeAttribute("src"); img.hidden = true;
+  img.hidden = true;
   if (!camera.asked && !state.cfg.read_only) {   // first failure: ask the printer to start the stream, then try once more
     camera.asked = true;
     await startCamera();
@@ -538,8 +607,15 @@ $("cam").addEventListener("error", async () => {
     if (state.status) setupCamera(state.status);
     return;
   }
-  const why = await cameraWhy();                // the live video failed twice: fall back to a refreshing picture
-  startSnapshots(why);
+  startSnapshots();                             // it failed twice: fall back to a refreshing picture
+}
+$("cam").addEventListener("error", async () => {   // a refreshed picture failed (a bad live frame is simply skipped)
+  const img = $("cam");
+  if (!camera.snapshots) return;
+  camera.errors += 1;                           // try a few times, then say why
+  if (camera.errors < 3) { camera.timer = setTimeout(() => { img.src = "api/camera/frame?t=" + Date.now(); }, 1500); return; }
+  stopSnapshots(); img.removeAttribute("src"); img.hidden = true; camera.failed = true;
+  showCameraNote((await cameraWhy()) || "The camera did not send a picture.", true);
 });
 $("cam-test").addEventListener("click", async () => {      // tries the usual ways to reach the camera and says what each one does
   const list = $("cam-diag"), button = $("cam-test");
